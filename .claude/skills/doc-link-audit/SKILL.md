@@ -14,7 +14,7 @@ A dependency-free Python script that parses every `.md` file in a repo, resolves
 ## Usage
 
 ```bash
-python3 ${CLAUDE_SKILL_DIR}/scripts/check_links.py [root_dir] [--check-external] [--exclude PATTERN]
+python3 "${CLAUDE_SKILL_DIR}/scripts/check_links.py" [root_dir] [--check-external] [--exclude PATTERN]
 ```
 
 - Defaults to `.`. Exit code 0 = clean, 1 = findings, 2 = usage error.

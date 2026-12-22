@@ -1,14 +1,36 @@
 {
-  "name": "claude-code-prompts",
-  "description": "Production-ready prompt library for Claude coding agents: 35+ specialist prompts on the APEI cycle, task-routing, prompt auditing, and reference hooks — covering Skills, MCP, Plugins, subagents, and hooks for the current Claude Code ecosystem.",
-  "version": "2.2.0",
+  "name": "apei",
+  "displayName": "APEI: evidence checks and prompts",
+  "description": "Finds out whether AI-written work holds up: weakened tests, invented packages, dead hooks, and unproven 'done' claims. Includes safety hooks, three review agents, and a routed library of specialist prompts.",
+  "version": "3.0.0",
   "author": { "name": "Rtur2003" },
   "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
   "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
   "license": "MIT",
-  "keywords": ["claude-code", "agent-skills", "prompts", "mcp", "plugin-development", "research"],
+  "keywords": ["verification", "code-review", "testing", "security", "hooks", "agent-skills", "prompts", "mcp"],
   "skills": ["./.claude/skills"],
-  "hooks": "./hooks/hooks.json",
+  "agents": [
+    "./.claude/agents/claim-verifier.md",
+    "./.claude/agents/diff-reviewer.md",
+    "./.claude/agents/security-reviewer.md"
+  ],
+  "network": {
+    "hosts": ["registry.npmjs.org", "pypi.org", "crates.io", "api.github.com"]
+  },
+  "userConfig": {
+    "proof_gate": {
+      "type": "boolean",
+      "title": "Proof gate",
+      "description": "When Claude tries to finish after editing code that no passing check covers, send it back once to run the check or state what is not verified.",
+      "default": false
+    },
+    "proof_gate_checks": {
+      "type": "string",
+      "title": "Extra check commands",
+      "description": "Optional regular expression for project-specific check commands the proof gate should recognize, such as ./scripts/verify",
+      "default": ""
+    }
+  },
   "experimental": {
     "evals": "plugin-evals"
   }

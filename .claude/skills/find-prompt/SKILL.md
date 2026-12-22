@@ -1,7 +1,7 @@
 ---
 name: find-prompt
 description: Use when the user names a coding or Claude Code task ("add OAuth", "set up hooks", "review this PR", "pick a model"), asks which prompt to use, says to "use the right prompt", or when you enter this repo and need to orient without reading every file.
-argument-hint: [task description — optional; defaults to the current task in the conversation]
+argument-hint: "[task; defaults to the current one]"
 ---
 
 # Find the right prompt and run with it
@@ -21,7 +21,7 @@ If `${CLAUDE_SKILL_DIR}` is not substituted (it shows up literally), fall back: 
 3. **Read the file(s)** with the Read tool, using paths built from `${CLAUDE_SKILL_DIR}`:
    - base: `${CLAUDE_SKILL_DIR}/../../../prompts/english/agents/claude-agent-system-prompt.md`
    - specialist: `${CLAUDE_SKILL_DIR}/../../../prompts/english/<path from the table>`
-   If a path does not exist, tell the user to run `/update-prompts` and stop.
+   If a path does not exist, tell the user that the library copy is incomplete or out of date (`git pull`, or `claude plugin update`), and stop.
 
 4. **Adopt them and continue.** Treat the base prompt as your operating system prompt and the specialist as the domain protocol for this task. Then:
    - Restate the current task in one line (from the conversation, not invented).
@@ -98,6 +98,18 @@ Paths are relative to `prompts/english/`.
 | writing docs, a README, API reference | `agents/documentation-prompt.md` |
 | a design system, tokens, a component library, theming | `agents/ui-design-systems-prompt.md` |
 | consequential research, source verification, product/service comparison, recommendation beyond coding | `agents/evidence-driven-research-prompt.md` |
+
+### Checking the work (skills in this plugin; no prompt to load)
+
+| Task is about… | Use |
+|---|---|
+| "is it really done?", evidence before a commit or PR | the `prove-done` skill |
+| a new test that should be able to fail, TDD | the `test-first` skill |
+| tests or CI that went green suspiciously fast | the `diff-integrity` skill |
+| a package name an AI suggested, a new dependency | the `dependency-check` skill |
+| a hook, rule, or CLAUDE.md that has no effect | the `setup-audit` skill |
+| ending a session with work left, or reading such a note | the `handoff` skill |
+| an independent review of a finished change | the `diff-reviewer` or `security-reviewer` subagent |
 
 ## Rules
 

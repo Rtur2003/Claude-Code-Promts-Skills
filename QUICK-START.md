@@ -1,5 +1,21 @@
 # Quick Start
 
+## With the plugin
+
+```text
+/plugin install apei --marketplace Rtur2003/Claude-Code-Promts-Skills
+```
+
+| Say or type | What happens |
+|---|---|
+| `/apei:setup-audit` | Finds what in your current Claude Code setup silently does nothing. A good first run |
+| `/apei:find-prompt <task>` | Loads the right prompt and continues the task |
+| `/apei:prove-done` | Runs the project's checks and reports real exit codes |
+| `/apei:diff-integrity` | Shows whether tests or CI were weakened to make a change pass |
+| "Use the diff-reviewer agent on this branch" | Reviews the change with a fresh context |
+
+The rest of this page is for using the prompts by hand, in any tool.
+
 ## Start Rule (Do This First)
 
 **Start minimal, then add one specialist only if quality gates fail.**

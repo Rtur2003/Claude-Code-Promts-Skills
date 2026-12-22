@@ -1,7 +1,7 @@
 ---
 name: capability-audit
 description: Use when evaluating, comparing, installing, or recommending a Claude Code plugin, Agent Skill, MCP server, agent toolkit, or GitHub-hosted AI extension, especially when popularity is weak evidence or the candidate requests shell, network, filesystem, or credential access.
-allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/audit.py *) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/audit.py *)
+allowed-tools: Bash(python "${CLAUDE_SKILL_DIR}/scripts/audit.py" *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/audit.py" *)
 ---
 
 # Capability Audit
@@ -16,7 +16,7 @@ Collect comparable evidence about GitHub-hosted agent capabilities before instal
 2. Run the script for all credible candidates, not only the popularity leader:
 
    ```bash
-   python ${CLAUDE_SKILL_DIR}/scripts/audit.py owner/repo another/repo
+   python "${CLAUDE_SKILL_DIR}/scripts/audit.py" owner/repo another/repo
    ```
 
 3. Read the exact pinned commit or package that would be installed. The script inspects the current default branch only; say so explicitly.

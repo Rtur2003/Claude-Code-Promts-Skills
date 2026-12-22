@@ -13,22 +13,25 @@ import os
 import re
 import glob
 
-FRONTMATTER_RE = re.compile(r'\A---\n(.*?)\n---\n', re.DOTALL)
-WORKFLOW_WORDS = [
-    'first', 'then', 'next', 'finally', 'step 1', 'step one',
-    'dispatches', 'runs', 'writes then', 'reviews then',
-]
+FRONTMATTER_RE = re.compile(r'\A---\r?\n(.*?)\r?\n---\r?\n', re.DOTALL)
+# Whole words only: "authentication" contains "then", and must not be reported.
+WORKFLOW_RE = re.compile(r'\b(then|next|finally|dispatches|step (?:\d|one))\b|(?<!its )(?<!the )\bfirst(?=,|\s+(?:run|read|write|ask|check|create)\b)')
+LISTING_LIMIT = 1536  # Claude Code cuts description + when_to_use here
 
 
 def parse_frontmatter(text):
     m = FRONTMATTER_RE.match(text)
     if not m:
         return None
-    fm = {}
+    fm, key = {}, None
     for line in m.group(1).splitlines():
-        if ':' in line and not line.strip().startswith('#'):
-            key, _, val = line.partition(':')
-            fm[key.strip()] = val.strip().strip('"\'')
+        top = re.match(r'([A-Za-z_][\w-]*)\s*:\s*(.*)$', line)
+        if top:
+            key, val = top.group(1), top.group(2).strip()
+            # A block scalar (">" or "|") carries its text on the following indented lines.
+            fm[key] = '' if re.fullmatch(r'[>|][+-]?', val) else val.strip('"\'')
+        elif key and line.strip() and not line.lstrip().startswith('#'):
+            fm[key] = (fm[key] + ' ' + line.strip()).strip()
     return fm
 
 
@@ -51,10 +54,12 @@ def check_description_quality(name, description):
         return issues
     if len(description) > 1024:
         issues.append(f"{name}: description is {len(description)} chars, over the 1024-char spec limit")
+    if len(description) > LISTING_LIMIT:
+        issues.append(f"{name}: Claude Code cuts the listing at {LISTING_LIMIT} chars, so the end of this description is never seen")
     lower = description.lower()
     if not re.match(r'^use (when|for|this|before|after|during|as|to)\b', lower):
         issues.append(f"{name}: description doesn't open with a trigger phrase ('Use when...', 'Use before...', etc.) — SDO best practice leads with the trigger, not what the skill does")
-    hits = [w for w in WORKFLOW_WORDS if w in lower]
+    hits = sorted({match.group(0) for match in WORKFLOW_RE.finditer(lower)})
     if hits:
         issues.append(f"{name}: description contains workflow-summary language ({', '.join(hits)}) — a description that summarizes process invites the model to act on the summary instead of reading the skill body")
     if description.strip().startswith('I ') or ' I ' in description[:20]:
@@ -72,8 +77,8 @@ def main():
 
     skill_files = find_skill_dirs(roots)
     if not skill_files:
-        print(f"No SKILL.md files found under: {', '.join(roots)}")
-        return 0
+        print(f"error: no SKILL.md files found under: {', '.join(roots)}", file=sys.stderr)
+        return 2
 
     issues = []
     names_seen = {}
@@ -103,7 +108,7 @@ def main():
         word_count = len(body.split())
         total_words[path] = word_count
         if word_count > 2000:
-            issues.append(f"{path}: body is ~{word_count} words (roughly {word_count // 4} tokens) — well over the ~500-line / ~2000-token guideline; move detail to a reference file loaded on demand")
+            issues.append(f"{path}: body is ~{word_count} words (roughly {word_count * 4 // 3} tokens) — it stays in context for the rest of the session; move detail to a reference file loaded on demand")
 
         key = name.lower()
         names_seen.setdefault(key, []).append(path)
@@ -126,4 +131,6 @@ def main():
 
 
 if __name__ == '__main__':
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

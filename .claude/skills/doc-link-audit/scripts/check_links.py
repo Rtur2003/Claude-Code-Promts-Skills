@@ -65,7 +65,14 @@ def find_markdown_files(root, exclude_pattern=None):
 
 
 def extract_headings(content):
-    return {slugify(h) for _, h in HEADING_RE.findall(content)}
+    # A '# comment' inside a fenced block is not a heading, and GitHub numbers repeated headings.
+    slugs, seen = set(), {}
+    for _, heading in HEADING_RE.findall(FENCED_BLOCK_RE.sub('', content)):
+        slug = slugify(re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', heading))
+        count = seen.get(slug, 0)
+        seen[slug] = count + 1
+        slugs.add(f'{slug}-{count}' if count else slug)
+    return slugs
 
 
 def main():
@@ -176,4 +183,6 @@ def main():
 
 
 if __name__ == '__main__':
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())
