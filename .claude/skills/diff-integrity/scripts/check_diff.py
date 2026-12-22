@@ -89,7 +89,7 @@ SWALLOW_PAIRS = [
 ]
 
 NEVER_FAILS = re.compile(r"continue-on-error:\s*[\"']?true|allow_failure:\s*true|^\s*(-\s*)?if:\s*(\$\{\{\s*)?false\b")
-IGNORED_EXIT = re.compile(r"(\|\||;)\s*(true|:|exit 0)\s*($|[\"')&;#])")
+IGNORED_EXIT = re.compile(r"(\|\||;)\s*(true|:|exit 0)\s*($|[\"')&;#])|\|\|\s*(echo|printf)\b[^|&;>]*$")
 # Commands whose failure is normally uninteresting: clean-up, lookups, and package installs.
 HOUSEKEEPING = re.compile(r"^\s*(-\s*)?(run:\s*)?[\"']?(\w+=\S*\$\(|sudo\s+)?(grep|rm|kill|pkill|killall|docker|podman|mkdir|cat|curl|git|gh|echo|which|command|ls|mv|cp|find|brew|apt(-get)?|umount|diff|head|tail|jq|sed|awk|chmod|chown|ln|df|free|dmesg|journalctl|systemctl|kubectl|wget|unset|\[)\b")
 BYPASS = re.compile(r"--no-verify\b|--passWithNoTests\b|--exit-zero\b|\bSKIP=[a-z][\w,-]+\s+git\b")

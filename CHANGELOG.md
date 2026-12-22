@@ -29,6 +29,8 @@ The plugin now checks AI-written work instead of only describing how to. It also
 - **Proof gate**: an optional hook that sends Claude back once when code changed and no passing check covers it. Off by default.
 - **GitHub Action** (`action.yml`): runs `diff-integrity` and `dependency-check` on any pull request.
 - **Tests** for every script and hook, run on Linux, macOS, and Windows, plus tests that keep the catalogs, versions, and skill copies in agreement.
+- **Live evals with published results**: every skill now has a case in `plugin-evals/` that should load it, and three ordinary requests must load none. `run_routing_eval.py --claude` runs the routing check through a signed-in Claude Code, without an API key.
+- **`evals/run_review_benchmark.py`**: compares a model's review of a large diff with and without the plugin. It found no measurable difference, and `evals/README.md` says so.
 - `SECURITY.md`: hook limits, everything that uses the network, and how to report a problem.
 - `.agents/skills/sync.py`: generates the copies for other agent hosts, which had drifted from their sources.
 

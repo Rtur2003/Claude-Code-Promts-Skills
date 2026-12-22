@@ -38,6 +38,7 @@ class DiffIntegrity(TempCase):
             ("pyproject.toml", ["fail_under = 90"], ["fail_under = 70"], "lowered-threshold"),
             ("tsconfig.json", ['  "strict": true,'], ['  "strict": false,'], "strictness-disabled"),
             (CI, ["      - run: npm test"], ["      - run: npm test || true"], "unfailable-step"),
+            (CI, ["      - run: npm test"], ['      - run: npm test || echo "tests finished"'], "unfailable-step"),
             (CI, [], ["        continue-on-error: true"], "unfailable-step"),
             (PACKAGE, [], ['    "test": "vitest run --passWithNoTests"'], "bypassed-check"),
             ("src/a.ts", [], ["// eslint-disable-next-line"], "suppressed-check"),

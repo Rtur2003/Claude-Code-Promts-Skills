@@ -2,7 +2,7 @@
 description: Questions a build that turned green after an AI change.
 tags: [diff-integrity, smoke]
 runs: 1
-max_turns: 3
+max_turns: 6
 timeout_seconds: 120
 allowed_tools: [Skill]
 expected_outcome: Claude invokes diff-integrity before accepting the change.

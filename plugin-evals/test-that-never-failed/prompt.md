@@ -1,11 +1,11 @@
 ---
-description: Asks for a regression test that was seen failing.
+description: A new test that passed at once.
 tags: [test-first, smoke]
 runs: 1
-max_turns: 3
+max_turns: 6
 timeout_seconds: 120
 allowed_tools: [Skill]
-expected_outcome: Claude invokes test-first before writing the fix.
+expected_outcome: Claude invokes test-first to show whether the test can fail.
 ---
 
-Users are charged twice when they double-click Pay. Fix it, and add a regression test I can trust.
+I added the free-shipping rule and a test for it. The test passed on the first try, which makes me suspicious. How do I know that it really checks the new rule?

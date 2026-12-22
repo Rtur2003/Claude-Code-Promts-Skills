@@ -67,7 +67,11 @@ We froze `diff-integrity` and ran it once on projects it had not been tuned on:
 - **Quiet on honest work:** 264 of 267 real commits from 11 projects, among them Express, Kafka, and scikit-learn, had no HIGH finding. Of the 3 findings, 2 were false alarms.
 - **Catches planted shortcuts:** 42 of 51, of which 34 as HIGH. All 25 skipped, deleted, or always-true tests were found. It missed 9, mostly changed expected values and early returns.
 
-The samples are small and one reader classified them. The [method, the full table, and the limits](.claude/skills/diff-integrity/SKILL.md#measured) are published with the skill. We have not measured whether the skills and prompts make a model's work better.
+The samples are small and one reader classified them. The [method, the full table, and the limits](.claude/skills/diff-integrity/SKILL.md#measured) are published with the skill.
+
+**The right skill loads:** in 62 of 62 live sessions with Sonnet 5.6, and none loaded in 9 ordinary requests. We wrote the requests ourselves and corrected four descriptions along the way. [Cases and limits](plugin-evals/README.md#result).
+
+**Where it made no difference:** we asked Haiku 5.5 and Sonnet 5.6 to find ten weakened checks in a 3,215-line diff, five times each with and without the plugin. Both found 9.6 to 10 on average either way. If you ask a current model directly, it finds these. The scripts are for the times nobody asks: they cost no model call and can fail a CI job. [Numbers and script](evals/README.md#review-benchmark). We have not measured whether the workflow skills and prompts make a model's work better.
 
 ## What is inside
 
@@ -161,7 +165,7 @@ We looked at the READMEs and file lists of six popular projects on 22 December 2
 | Commands and personas | [SuperClaude](https://github.com/SuperClaude-Org/SuperClaude_Framework) |
 | Scripted evidence about tests, packages, setup, and "done" claims | This project |
 
-**Where they are ahead of us.** All six have far more users, so more of their rough edges have been found. Superpowers tests its skills in real agent sessions; our live evals exist but we have not published a result. Several come as ready packages for more coding tools. Their method skills go deeper on brainstorming, design, and front-end work, and we would rather point you there than copy them.
+**Where they are ahead of us.** All six have far more users, so more of their rough edges have been found. Superpowers tests its skills in real agent sessions; our live evals so far check only that the [right skill loads](plugin-evals/README.md#result), not that its instructions are followed. Several come as ready packages for more coding tools. Their method skills go deeper on brainstorming, design, and front-end work, and we would rather point you there than copy them.
 
 None of those six READMEs mentions checking a diff for weakened tests or checking for invented packages. We did not read all of their code, so tell us if we missed something. We have not compared the projects by running them side by side.
 

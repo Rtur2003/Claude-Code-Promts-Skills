@@ -1,6 +1,6 @@
 ---
 name: prove-done
-description: Use before saying that work is done, fixed, or passing, before a commit or PR, or when asked "does it work?" — when a claim about code needs the project's own checks behind it, with real exit codes instead of a summary from memory.
+description: Use when asked "is it finished?" or "does it really work?", before a merge, commit, or PR, and before saying that work is done, fixed, or passing — when a claim about code needs the project's own checks behind it, with real exit codes instead of a summary from memory.
 argument-hint: "[test | lint | typecheck | build]"
 ---
 

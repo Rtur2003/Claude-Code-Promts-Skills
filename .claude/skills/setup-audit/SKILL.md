@@ -1,6 +1,6 @@
 ---
 name: setup-audit
-description: Use when a hook, rule, or permission seems to have no effect, when Claude ignores CLAUDE.md, when sessions start with a lot of context already used, or after cloning or changing a project's Claude Code configuration — finds stale commands, dead hooks, risky permissions, and literal credentials.
+description: Use when Claude did something that settings.json, a deny rule, a hook, or CLAUDE.md should have prevented, when a hook never fires or does nothing, when sessions start with a lot of context already used, or after cloning or changing a project's Claude Code configuration — finds stale commands, dead hooks, risky permissions, and literal credentials.
 argument-hint: "[project path] [--user]"
 allowed-tools: Bash(python "${CLAUDE_SKILL_DIR}/scripts/audit_setup.py" *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/audit_setup.py" *)
 ---

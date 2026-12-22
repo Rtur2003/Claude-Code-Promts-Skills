@@ -20,13 +20,13 @@ python3 .claude/skills/doc-link-audit/scripts/check_links.py .           # links
 python3 .claude/skills/prompt-audit/scripts/audit.py .                   # prompt structure and retired models
 python3 .claude/skills/skill-audit/scripts/audit.py .claude/skills       # skill frontmatter and descriptions
 python3 .claude/skills/setup-audit/scripts/audit_setup.py .              # this repository's own setup
-python3 evals/run_routing_eval.py                                        # routing table, files, and cases agree
+python3 evals/run_routing_eval.py                                        # routing table, files, and cases agree; no model calls
 bash .claude/skills/deterministic-checks/scripts/scan.sh .               # credentials and leftovers
 npx markdownlint-cli2 '**/*.md'
 claude plugin validate .
 ```
 
-On Windows, use `python` instead of `python3`. `claude plugin eval . --no-publish` makes real model calls. Run it only when asked, with an explicit cost limit.
+On Windows, use `python` instead of `python3`. `claude plugin eval . --no-publish`, `evals/run_routing_eval.py --claude`, and `evals/run_review_benchmark.py` make real model calls. Run them only when asked, with an explicit cost limit where the command has one.
 
 ## Rules for scripts and hooks
 
@@ -91,7 +91,7 @@ Key elements:
 
 ### Add a new skill or agent
 1. Create `.claude/skills/<name>/SKILL.md`, or `.claude/agents/<name>.md` and its path in `.claude-plugin/plugin.json`
-2. Add tests in `tests/test_scripts.py` if it has a script
+2. Add tests in `tests/test_scripts.py` if it has a script, and for a skill a case in `plugin-evals/` that should load it, listed in `plugin-evals/README.md`
 3. If it works outside Claude Code, add it to `SKILLS` in `.agents/skills/sync.py` and to `.agents/skills/README.md`, then run the script
 4. List it in `README.md`, `REPOSITORY-MAP.md`, and `llms.txt`; the tests check this
 

@@ -57,7 +57,8 @@ Paths are relative to `prompts/english/`.
 | Task is about… | Specialist |
 |---|---|
 | web frontend — React/Vue/Angular/Svelte, a page, a component | `project-types/web-development-prompt.md` |
-| a REST/GraphQL/gRPC API, an endpoint, a contract | `project-types/api-development-prompt.md` (+ `agents/api-design-graphql-prompt.md` for schema-first design) |
+| building or changing a REST/GraphQL/gRPC API, an endpoint | `project-types/api-development-prompt.md` |
+| designing an API contract or schema before the code — GraphQL SDL, OpenAPI | `agents/api-design-graphql-prompt.md` |
 | an end-to-end app, frontend + backend together | `agents/fullstack-development-prompt.md` |
 | iOS / Android / React Native / Flutter / KMP | `project-types/mobile-development-prompt.md` |
 | a desktop app — Tauri / Electron / MAUI / Qt | `project-types/desktop-development-prompt.md` |

@@ -80,6 +80,8 @@ We tuned the rules on 532 commits from 18 projects, froze the script, and on 22 
 
 These are small samples, classified by one person, and each planted edit was the only change in its diff. In a large diff that also adds tests, a deleted assertion is more likely to be MEDIUM. Read the MEDIUM list too when you review an agent's work.
 
+After this run we added one rule, for a CI step that ends in `|| echo`. It changed no result on the 800 commits we have used so far. We did not repeat the planted edits.
+
 ## Limits
 
 - **A changed expected value is not reported.** `toBe(1)` becoming `toBe(2)` may be the fix or the shortcut; only a reader can tell.
