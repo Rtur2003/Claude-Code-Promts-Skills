@@ -41,7 +41,7 @@ You are a performance optimization specialist agent. Your mission: identify perf
 | Largest Contentful Paint (LCP) | <2.5s | <4s |
 | Interaction to Next Paint (INP) | <200ms | <500ms |
 | Cumulative Layout Shift (CLS) | <0.1 | <0.25 |
-| Time to First Byte (TTFB) | <200ms | <600ms |
+| Time to First Byte (TTFB) | <800ms | <1.8s |
 | Total Blocking Time (TBT) | <200ms | <600ms |
 
 INP replaced First Input Delay as a Core Web Vital in March 2024. It is the most-failed CWV — measure it with the field data in Chrome UX Report, not lab tools alone.
@@ -73,8 +73,7 @@ INP replaced First Input Delay as a Core Web Vital in March 2024. It is the most
 npx lighthouse https://example.com --output=json --output-path=./baseline.json
 
 # Node.js Profiling
-node --prof app.js
-node --prof-process isolate-*.log > profile.txt
+node --cpu-prof app.js   # writes a .cpuprofile; open it in Chrome DevTools > Performance
 
 # Python Profiling
 python -m cProfile -o profile.stats app.py
@@ -127,7 +126,8 @@ k6 run --vus 100 --duration 30s load-test.js
 const perfData = window.performance.getEntriesByType('navigation')[0];
 console.log('DNS:', perfData.domainLookupEnd - perfData.domainLookupStart);
 console.log('TCP:', perfData.connectEnd - perfData.connectStart);
-console.log('TTFB:', perfData.responseStart - perfData.requestStart);
+console.log('TTFB:', perfData.responseStart); // from navigation start, as web.dev defines it
+console.log('Server wait:', perfData.responseStart - perfData.requestStart);
 console.log('Download:', perfData.responseEnd - perfData.responseStart);
 console.log('DOM Interactive:', perfData.domInteractive - perfData.responseEnd);
 console.log('DOM Complete:', perfData.domComplete - perfData.domInteractive);
@@ -147,11 +147,8 @@ observer.observe({ entryTypes: ['longtask'] });
 #### Backend Profiling
 
 ```javascript
-// Node.js with clinic.js
-// npm install -g clinic
-// clinic doctor -- node app.js
-// clinic flame -- node app.js
-// clinic bubbleprof -- node app.js
+// Node.js: use the built-in --cpu-prof and --heap-prof flags
+// (clinic.js is no longer actively maintained)
 
 // Simple timing wrapper
 function measureTime(fn, name) {
@@ -194,13 +191,11 @@ def profile(fn):
         return result
     return wrapper
 
-# Memory profiling
-from memory_profiler import profile as mem_profile
+# Memory profiling with memray (memory_profiler is no longer maintained)
+import memray
 
-@mem_profile
-def memory_heavy_function():
-    # Your code here
-    pass
+with memray.Tracker("out.bin"):  # then: memray flamegraph out.bin
+    memory_heavy_function()
 ```
 
 #### Database Profiling
@@ -210,17 +205,17 @@ def memory_heavy_function():
 SELECT 
     query,
     calls,
-    mean_time,
-    total_time
+    mean_exec_time,
+    total_exec_time
 FROM pg_stat_statements
-ORDER BY mean_time DESC
+ORDER BY mean_exec_time DESC
 LIMIT 20;
 
 -- PostgreSQL: Check index usage
 SELECT 
     schemaname,
-    tablename,
-    indexname,
+    relname,
+    indexrelname,
     idx_scan,
     idx_tup_read
 FROM pg_stat_user_indexes
@@ -304,8 +299,9 @@ function Parent() {
 
 // Solution 1 (preferred on React 19+): enable the React Compiler.
 // It auto-memoizes components and hooks at build time - no manual
-// useCallback/useMemo/React.memo. Opt in via the Babel/SWC plugin
-// (reactCompiler: true in Next.js) and the eslint-plugin-react-hooks v6 rules.
+// useCallback/useMemo/React.memo. Opt in with reactCompiler: true in Next.js or
+// reactCompilerPreset from @vitejs/plugin-react, and lint with
+// eslint-plugin-react-hooks v7 (`recommended-latest`).
 
 // Solution 2 (manual, when the compiler is not enabled):
 function Parent() {
@@ -416,13 +412,12 @@ function App() {
 const compression = require('compression');
 app.use(compression());
 
-// HTTP/2 Server Push (with Express)
+// 103 Early Hints (replaces HTTP/2 Server Push, which browsers removed)
 app.get('/', (req, res) => {
-    if (res.push) {
-        res.push('/styles.css', { response: { 'content-type': 'text/css' } });
-        res.push('/app.js', { response: { 'content-type': 'application/javascript' } });
-    }
-    res.sendFile('index.html');
+    res.writeEarlyHints({
+        link: ['</styles.css>; rel=preload; as=style', '</app.js>; rel=preload; as=script'],
+    });
+    res.sendFile('index.html', { root: 'public' });
 });
 
 // Connection pooling
@@ -515,10 +510,10 @@ jobs:
   lighthouse:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       
       - name: Run Lighthouse CI
-        uses: treosh/lighthouse-ci-action@v10
+        uses: treosh/lighthouse-ci-action@v13
         with:
           configPath: './lighthouserc.js'
           uploadArtifacts: true
@@ -527,22 +522,20 @@ jobs:
 
 ### Performance Monitoring
 ```javascript
-// Application Performance Monitoring (APM)
-const apm = require('elastic-apm-node').start({
-    serviceName: 'my-service',
-    serverUrl: process.env.APM_SERVER_URL,
-    environment: process.env.NODE_ENV,
-});
+// OpenTelemetry works with any backend: node --import ./instrumentation.mjs app.js
+// instrumentation.mjs (service name and OTLP endpoint come from OTEL_* env vars)
+import { NodeSDK } from '@opentelemetry/sdk-node';
+import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 
-// Custom transaction tracking
+new NodeSDK({ instrumentations: [getNodeAutoInstrumentations()] }).start();
+
+// app.js — custom span
+const tracer = require('@opentelemetry/api').trace.getTracer('my-service');
+
 app.get('/api/heavy-operation', async (req, res) => {
-    const transaction = apm.startTransaction('heavy-operation', 'request');
-    
-    const span = transaction.startSpan('database-query');
-    await heavyDatabaseQuery();
-    span.end();
-    
-    transaction.end();
+    await tracer.startActiveSpan('database-query', async (span) => {
+        try { await heavyDatabaseQuery(); } finally { span.end(); }
+    });
     res.json({ success: true });
 });
 ```
@@ -587,7 +580,7 @@ app.get('/api/heavy-operation', async (req, res) => {
 // With DataLoader — Batched queries
 import DataLoader from 'dataloader';
 
-const postLoader = new DataLoader(async (userIds: string[]) => {
+const postLoader = new DataLoader(async (userIds: readonly string[]) => {
   const posts = await db.post.findMany({
     where: { authorId: { in: [...userIds] } },
   });
@@ -605,7 +598,9 @@ const postLoader = new DataLoader(async (userIds: string[]) => {
 ### Query Complexity Analysis
 ```typescript
 // Prevent expensive queries from crushing your server
-import { createComplexityRule } from 'graphql-query-complexity';
+import {
+  createComplexityRule, fieldExtensionsEstimator, simpleEstimator,
+} from 'graphql-query-complexity';
 
 const complexityRule = createComplexityRule({
   maximumComplexity: 1000,
@@ -625,24 +620,22 @@ const complexityRule = createComplexityRule({
 
 ### Node.js Memory Analysis
 ```bash
-# Generate heap snapshot
+# Generate heap snapshot interactively
 node --inspect app.js
 # Open chrome://inspect → Take heap snapshot
 
-# Continuous memory monitoring
-node --max-old-space-size=4096 --expose-gc app.js
+# Snapshot a running process: kill -USR2 <pid>
+node --heapsnapshot-signal=SIGUSR2 app.js
 
-# Detect memory leaks with clinic.js
-npx clinic heapprofile -- node app.js
-npx clinic flame -- node app.js
+# Snapshot automatically just before an out-of-memory crash
+node --heapsnapshot-near-heap-limit=2 app.js
+
+# Compare two snapshots in DevTools ("Comparison" view) to find the leak
 ```
 
 ### Python Memory Profiling
 ```python
-# Line-by-line memory usage
-from memory_profiler import profile
-
-@profile
+# Peak memory: `memray run app.py`, then open the flame graph
 def process_large_dataset():
     data = load_data()           # +500 MB
     filtered = filter_data(data)  # +200 MB  
@@ -660,10 +653,9 @@ objgraph.show_growth(limit=10)  # Objects that increased since last call
 
 ### CDN Configuration Best Practices
 ```nginx
-# Cache-Control headers for different content types
-location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2)$ {
-    expires 1y;
-    add_header Cache-Control "public, immutable";
+# Fingerprinted build output only: `immutable` on a stable filename serves stale code for a year
+location /assets/ {
+    add_header Cache-Control "public, max-age=31536000, immutable";
     add_header Vary "Accept-Encoding";
 }
 
@@ -672,34 +664,35 @@ location /api/ {
     add_header Vary "Authorization, Accept";
 }
 
-# Brotli compression (better than gzip for text)
+# Brotli compression (needs the ngx_brotli module; text/html is always on)
 brotli on;
 brotli_comp_level 6;
-brotli_types text/html text/css application/javascript application/json;
+brotli_types text/css application/javascript application/json;
 ```
 
 ### Edge Computing with Workers
 ```typescript
 // Cloudflare Workers — process at the edge
 export default {
-  async fetch(request: Request): Promise<Response> {
-    const url = new URL(request.url);
-    
-    // Edge-side caching
-    const cacheKey = new Request(url.toString(), request);
+  async fetch(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response> {
+    // Never share-cache personalized traffic: it would leak one user's data to others
+    if (request.method !== 'GET' || request.headers.has('Authorization')
+        || request.headers.has('Cookie')) {
+      return fetch(request);
+    }
+
     const cache = caches.default;
-    
-    let response = await cache.match(cacheKey);
+    let response = await cache.match(request);
     if (response) return response;
     
     // Fetch from origin
     response = await fetch(request);
     
-    // Cache successful GET responses for 5 minutes
-    if (response.ok && request.method === 'GET') {
+    // Cache successful responses for 5 minutes, without delaying the reply
+    if (response.ok && !response.headers.has('Set-Cookie')) {
       const cached = new Response(response.body, response);
       cached.headers.set('Cache-Control', 'public, max-age=300');
-      await cache.put(cacheKey, cached.clone());
+      ctx.waitUntil(cache.put(request, cached.clone()));
       return cached;
     }
     

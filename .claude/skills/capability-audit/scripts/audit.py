@@ -27,7 +27,7 @@ from dataclasses import asdict, dataclass, field
 
 
 API_ROOT = "https://api.github.com"
-USER_AGENT = "claude-code-prompts-capability-audit/1.0"
+USER_AGENT = "capability-audit-script"
 MAX_TEXT_FILES = 80
 TEXT_SUFFIXES = (
     ".md", ".json", ".yaml", ".yml", ".sh", ".py", ".js", ".mjs", ".cjs",
@@ -35,7 +35,7 @@ TEXT_SUFFIXES = (
 )
 EXECUTABLE_PATTERNS = {
     "piped remote shell": re.compile(r"(?:curl|wget)[^\n|]{0,300}\|\s*(?:ba)?sh\b", re.I),
-    "unversioned npx package": re.compile(r"\bnpx\s+(?:-y\s+)?(?![^\s]+@(?:\d|[a-f0-9]{7,40}\b))[^\s]+", re.I),
+    "unversioned npx package": re.compile(r"\bnpx\s+(?:(?:-y|--yes)\s+)?(?!-)(?![^\s]+@(?:\d|[a-f0-9]{7,40}\b))[^\s]+", re.I),
     "broad shell grant": re.compile(r"allowed-tools\s*:[^\n]*(?:\bBash\b|\bShell\b)(?!\([^\n)]*\))", re.I),
     "live-looking secret assignment": re.compile(
         r"(?:api[_-]?key|token|secret|password)\s*[:=]\s*['\"]?(?!\$\{|<|your[-_ ]|example|test|dummy)[A-Za-z0-9_./+=-]{16,}",
@@ -308,4 +308,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

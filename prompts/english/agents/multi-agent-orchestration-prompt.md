@@ -73,9 +73,9 @@ name: security-reviewer
 description: Reviews a diff for injection, auth, secrets, and unsafe data handling. Use after a feature touches auth or user input.
 tools: Read, Grep, Glob, Bash
 model: opus
+effort: high
 permissionMode: plan
 skills: [security-checklist]
-memory: project
 ---
 You are a senior security engineer. Review only the diff you are given.
 For each finding: the file:line, the vulnerability class, an exploit sketch, and a fix.
@@ -87,22 +87,27 @@ Flag only issues that affect correctness or the stated requirements.
 | `name`, `description` | Required. `description` drives auto-delegation — write concrete triggers. |
 | `tools` | Allowlist. Omit to inherit the full subagent tool set. |
 | `disallowedTools` | Denylist (inherit minus these). |
-| `model` | `sonnet` / `opus` / `haiku` / `fable` / `inherit`. Cheap model for bulk or scoped work. |
-| `permissionMode` | `default` / `acceptEdits` / `auto` / `plan` / `bypassPermissions`. |
+| `model`, `effort` | `sonnet` / `opus` / `haiku` / `fable` / a full model ID / `inherit`; effort `low` to `max`. Cheap model for bulk or scoped work. |
+| `permissionMode` | `default` / `acceptEdits` / `auto` / `dontAsk` / `plan` / `bypassPermissions`. |
 | `skills` | Skills preloaded in full at launch as reference material. |
 | `memory` | `user` / `project` / `local` — the subagent keeps its own auto memory. |
 | `isolation: worktree` | Run in an isolated git worktree so edits do not collide. |
-| `maxTurns`, `background`, `hooks` | Turn cap; force background; register session hooks. |
+| `maxTurns`, `background`, `hooks`, `mcpServers` | Turn cap; force background; hooks and MCP servers for this agent only. |
+| `omitClaudeMd` | Start without the project's CLAUDE.md files. |
+
+Agents shipped in a plugin ignore `permissionMode`, `hooks`, `mcpServers`, and `initialPrompt`. Restrict them with `tools` instead.
 
 **Scope precedence** (highest first): managed settings → `--agents` CLI → `.claude/agents/` → `~/.claude/agents/` → plugin `agents/`.
+
+This repo ships three read-focused reviewers you can copy: [diff-reviewer](../../../.claude/agents/diff-reviewer.md), [claim-verifier](../../../.claude/agents/claim-verifier.md), and [security-reviewer](../../../.claude/agents/security-reviewer.md).
 
 ### Built-in subagents
 
 | Agent | Model | Tools | Use |
 |---|---|---|---|
-| **Explore** | Inherits (capped at Opus) | Read-only | Fast codebase search; skips CLAUDE.md and git status |
-| **Plan** | Inherits | Read-only | Research before plan mode |
-| **general-purpose** | Configurable | All subagent tools | Multi-step tasks needing exploration and action |
+| **Explore** | Inherits; a Fable parent usually gets Opus | No Edit, Write, or NotebookEdit; keeps Bash and MCP | Fast codebase search; skips CLAUDE.md and git status |
+| **Plan** | Inherits | Same as Explore | Research before plan mode |
+| **general-purpose** | Inherits by default | All subagent tools | Multi-step tasks needing exploration and action |
 
 ### Invoking
 
@@ -112,10 +117,10 @@ Use a subagent to investigate how token refresh works and whether we have OAuth 
 /subtask draft unit tests for the parser changes so far
 ```
 
-- `/subtask` (and a `context: fork` skill) creates a **fork** — a subagent that inherits the full conversation and prompt cache, runs in the background, keeps its tool calls out of the main context.
+- `/subtask` starts a **forked subagent**: it has the full conversation, runs in the background, and returns its result here. `/fork` is different: it copies the conversation into a separate background session that you manage yourself.
 - Non-teammate spawns default to background in interactive sessions; permission prompts surface in the main session.
 - Subagents can nest up to 3 levels deep.
-- Model selection order: per-invocation `model` → frontmatter `model` → `CLAUDE_CODE_SUBAGENT_MODEL` env → main model. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` overrides frontmatter.
+- Model selection order: per-invocation `model` → frontmatter `model` → `CLAUDE_CODE_SUBAGENT_MODEL` env → main model. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` applies the env model to every subagent, Explore and Plan included.
 
 ### What a subagent receives
 
@@ -151,7 +156,7 @@ ultracode: migrate every component under src/components/ from JavaScript to Type
 /deep-research What changed in the Node.js permission model between v20 and v22?
 ```
 
-- `ultracode` in a typed prompt triggers one workflow for that task without changing session effort. `/effort ultracode` makes Claude plan a workflow for every substantive task in the session.
+- `ultracode` in a prompt you type triggers one workflow for that task without changing session effort. It does nothing in a prompt passed with `-p`, where the `Workflow` tool also needs an allow rule. `/effort ultracode` makes Claude plan a workflow for every substantive task in the session.
 - Claude Code shows the planned phases and asks to approve before the run starts.
 - `/workflows` opens the progress view — phases, agent counts, token totals; drill into any agent.
 - Save a run's script with `s` in `/workflows` → `.claude/workflows/<name>.js` (project) or `~/.claude/workflows/` (personal). It then runs as `/<name>`.
@@ -169,20 +174,20 @@ const found = await agent('List every .ts file under src/routes/.', {
     properties: { files: { type: 'array', items: { type: 'string' } } } },
 })
 
-const audits = await pipeline(found.files, file =>
+const audits = await pipeline(found?.files ?? [], file =>
   agent(`Audit ${file} for missing authentication checks.`, { label: file }),
 )
 
 return audits.filter(Boolean)
 ```
 
-`agent()` spawns one subagent, `pipeline()` runs one per list item, `parallel()` runs a set at once. Plain JavaScript with top-level `await`; no `import()`, no filesystem or shell from the script itself (agents do that). Limits: 16 concurrent agents, 4,096 items per `pipeline`/`parallel`, 1,000 agents per run.
+`agent()` spawns one subagent, `pipeline()` runs one per list item, `parallel()` runs a set at once. Plain JavaScript with top-level `await`; no `import()`, no filesystem or shell from the script itself (agents do that). Limits: 16 concurrent agents by default (`CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS`, 1 to 256), 4,096 items per `pipeline`/`parallel`, 1,000 `agent()` calls per run. A failed `agent()` call can return `null`, so check `found` before you use it.
 
 Run `/workflow-authoring` before editing a saved script — it loads the reference Claude works from.
 
 ### Cost
 
-A workflow spawns many agents; a run can use far more tokens than working the task in conversation. Test on a slice first (one directory, a narrow question). Set `workflowSizeGuideline` (`small` <5, `medium` <15, `large` <50) in `/config`. A run over 25 agents or 1.5M projected tokens shows a `Large workflow` warning.
+A workflow spawns many agents; a run can use far more tokens than working the task in conversation. Test on a slice first (one directory, a narrow question). Set `workflowSizeGuideline` (`small` <5, `medium` <10, `large` <50 agents) in `/config`; it is advice to Claude, not a cap. A run over 25 agents or 1.5M projected tokens shows a `Large workflow` warning.
 
 ---
 
@@ -200,16 +205,17 @@ In a git repo, `/batch` splits the change across 5–30 subagents, each working 
 
 ```bash
 # 1. produce the list
-claude -p "list all Python 2 files that need migrating, save to files.txt"
+claude -p "list all Python 2 files that need migrating, one path per line, save to files.txt" \
+  --allowedTools "Write"
 
 # 2. one invocation per file
-for file in $(cat files.txt); do
+while IFS= read -r file; do
   claude -p "Migrate $file from Python 2 to Python 3. Return OK or FAIL." \
-    --allowedTools "Edit,Bash(git commit *)"
-done
+    --allowedTools "Edit,Bash(git commit *)" --max-turns 20 --max-budget-usd 1 < /dev/null
+done < files.txt
 ```
 
-Refine the prompt on the first 2–3 files, then run the full set. `--allowedTools` scopes what each unattended invocation can do. Pipe structured output into your own tooling with `--output-format json`.
+Refine the prompt on the first 2–3 files, then run the full set. `--allowedTools` scopes what each unattended invocation can do. Pipe structured output into your own tooling with `--output-format json`. `< /dev/null` keeps `claude` from consuming the rest of the file list.
 
 ---
 
@@ -223,7 +229,8 @@ requirement is implemented, the listed edge cases have tests, and nothing outsid
 scope changed. Report gaps that affect correctness or the requirements — not style.
 ```
 
-- `/code-review` runs a bundled correctness review in a fresh subagent and returns findings to the session.
+- `/code-review` runs the bundled correctness review and returns findings to the session.
+- Before trusting a pass that used to fail, run the [diff-integrity](../../../.claude/skills/diff-integrity/SKILL.md) skill: it reports weakened tests, thresholds, and CI checks.
 - The **writer / reviewer** split: session A implements, session B reviews in a clean context (no bias toward code it just wrote), A addresses the feedback.
 - The **test-first** split: one agent writes tests, another writes code to pass them.
 

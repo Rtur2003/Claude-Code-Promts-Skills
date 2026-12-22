@@ -1,85 +1,71 @@
 #!/usr/bin/env bash
-# Language-agnostic, zero-model-cost repo scan. No dependencies beyond grep/find (git optional).
-# Exit code: 0 = clean, 1 = findings reported (stdout), 2 = usage error.
+# Language-agnostic, zero-model-cost repository scan. Needs bash, awk, and find (git optional).
+# Usage: scan.sh [path]      Exit code: 0 = clean, 1 = findings, 2 = could not scan.
+#
+# SCAN_NO_GIT=1      walk the filesystem even inside a git repository
+# SCAN_EXCLUDE=regex skip paths matching this extended regular expression
 set -euo pipefail
 
-ROOT="${1:-.}"
-cd "$ROOT"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "${1:-.}" 2>/dev/null || { echo "error: cannot open directory '${1:-.}'" >&2; exit 2; }
+export LC_ALL=C
 
-FOUND=0
-report() { printf '%s\n' "$1"; FOUND=1; }
-
-# Respect .gitignore when git is available; otherwise scan everything under ROOT.
-# Set SCAN_NO_GIT=1 when repository policy forbids even read-only Git commands.
-# Excludes this script's own directory (its source contains the patterns it looks for)
-# and any path matching *.example.* / *fixtures* / *test-data* — extend via SCAN_EXCLUDE
-# (a grep -Ev pattern) for docs directories with intentional example markers.
 list_files() {
   if [ "${SCAN_NO_GIT:-0}" != "1" ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git ls-files --cached --others --exclude-standard
+    git -c core.quotepath=off ls-files --cached --others --exclude-standard
   else
-    find . -type f \
-      -not -path '*/node_modules/*' -not -path '*/.git/*' \
-      -not -path '*/.claude/worktrees/*' \
-      -not -path '*/dist/*' -not -path '*/build/*' -not -path '*/vendor/*'
-  fi | grep -Ev '(^|/)\.(claude|agents)/skills/deterministic-checks/scripts/'
+    find . \( -name node_modules -o -name .git -o -name dist -o -name build -o -name vendor \
+      -o -name .venv -o -name __pycache__ -o -path '*/.claude/worktrees' \) -prune -o -type f -print
+  fi
 }
 
-FILES="$(list_files)"
-if [ -n "${SCAN_EXCLUDE:-}" ]; then
-  FILES="$(printf '%s\n' "$FILES" | grep -Ev "$SCAN_EXCLUDE" || true)"
+# This skill's own scripts contain the patterns they look for.
+skip='(^|/)deterministic-checks/scripts/'
+[ -z "${SCAN_EXCLUDE:-}" ] || skip="$skip|$SCAN_EXCLUDE"
+
+files=()
+while IFS= read -r path; do
+  [[ $path =~ $skip ]] && continue
+  [ -f "$path" ] && files+=("./${path#./}")
+done < <(list_files | sort -u)
+
+if [ "${#files[@]}" -eq 0 ]; then
+  echo "error: no files to scan under $(pwd)" >&2
+  exit 2
 fi
 
-# 1. Unresolved merge conflict markers
-CONFLICTS="$(printf '%s\n' "$FILES" | xargs -r grep -lE '^(<<<<<<<|=======|>>>>>>>)( |$)' 2>/dev/null || true)"
-if [ -n "$CONFLICTS" ]; then
-  report "CONFLICT MARKERS:"
-  printf '%s\n' "$CONFLICTS" | sed 's/^/  /'
-fi
+text=0
+shopt -s nocasematch
+for path in "${files[@]}"; do
+  [[ $path =~ \.(png|jpe?g|gif|webp|ico|pdf|zip|gz|tgz|jar|exe|dll|so|dylib|woff2?|ttf|eot|mp4|mov|mp3|wasm|sqlite|db)$ ]] || text=$((text + 1))
+done
+shopt -u nocasematch
 
-# 2. Live-looking credentials (same patterns as hooks/scripts/block-secret-writes.sh)
-SECRETS="$(printf '%s\n' "$FILES" | xargs -r grep -lE \
-  'AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|-----BEGIN[[:space:]][A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9]{20,}\b' \
-  2>/dev/null || true)"
-if [ -n "$SECRETS" ]; then
-  report "POSSIBLE CREDENTIALS:"
-  printf '%s\n' "$SECRETS" | sed 's/^/  /'
-fi
+stop() { echo "error: could not scan ($1); nothing here is known to be clean" >&2; exit 2; }
 
-# 3. Debug leftovers commonly forgotten before commit
-DEBUG="$(printf '%s\n' "$FILES" | grep -E '\.(js|jsx|ts|tsx|py|go|rb)$' | xargs -r grep -lnE \
-  '\bconsole\.(log|debug)\(|^\s*print\((\"|'"'"')DEBUG|\bdebugger;|\bpdb\.set_trace\(\)|\bbinding\.pry\b' \
-  2>/dev/null || true)"
-if [ -n "$DEBUG" ]; then
-  report "DEBUG LEFTOVERS:"
-  printf '%s\n' "$DEBUG" | sed 's/^/  /'
-fi
+# NUL-separated so names with spaces are scanned, and batched so there is no process per file.
+findings="$(printf '%s\0' "${files[@]}" | xargs -0 awk -f "$here/secrets.awk" -f "$here/scan.awk")" || stop "awk failed"
+large="$(printf '%s\0' "${files[@]}" | xargs -0 sh -c 'find "$@" -maxdepth 0 -size +5242880c' _ |
+  awk '!/(\.lock|-lock\.(json|yaml)|\.min\.js|\/bun\.lockb|\/go\.sum|\/npm-shrinkwrap\.json)$/ { print "LARGE FILE (over 5 MB)\t" $0 }')" || stop "find failed"
 
-# 4. Untracked TODO/FIXME with no ticket reference (heuristic: no #NNN or [A-Z]+-[0-9]+ nearby)
-UNTRACKED_TODOS="$(printf '%s\n' "$FILES" | xargs -r grep -nE '(TODO|FIXME|XXX)(:|\s)' 2>/dev/null \
-  | grep -vE '(TODO|FIXME|XXX)[^\n]*(#[0-9]+|[A-Z]{2,}-[0-9]+)' || true)"
-if [ -n "$UNTRACKED_TODOS" ]; then
-  report "UNTRACKED TODO/FIXME (no ticket ref):"
-  printf '%s\n' "$UNTRACKED_TODOS" | sed 's/^/  /' | head -30
-fi
+# UTF-16 text has a NUL in every ASCII character. It is rare, so each file gets its own pass.
+utf16="$(printf '%s\n' "$findings" | awk -F '\t' '$1 == "UTF16" { print $2 }')"
+findings="$(printf '%s\n' "$findings" "$large" | awk -F '\t' 'NF && $1 != "UTF16"')"
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  more="$(tr -d '\000\376\377' < "$path" | awk -v shown="$path" -f "$here/secrets.awk" -f "$here/scan.awk")" || stop "$path"
+  findings="$findings${more:+
+$more}"
+done <<< "$utf16"
 
-# 5. Large files that likely don't belong in git (>5MB, excluding common binary/lockfile allowlist)
-LARGE="$(printf '%s\n' "$FILES" | while IFS= read -r f; do
-  [ -f "$f" ] || continue
-  case "$f" in *.lock|*package-lock.json|*.min.js) continue ;; esac
-  size=$(wc -c < "$f" 2>/dev/null || echo 0)
-  if [ "$size" -gt 5242880 ]; then
-    printf '%s (%s bytes)\n' "$f" "$size"
-  fi
-done)"
-if [ -n "$LARGE" ]; then
-  report "LARGE FILES (>5MB):"
-  printf '%s\n' "$LARGE" | sed 's/^/  /'
-fi
-
-if [ "$FOUND" -eq 0 ]; then
-  echo "clean: no conflict markers, credentials, debug leftovers, untracked TODOs, or oversized files found"
+if [ -z "$findings" ]; then
+  [ "$text" -gt 0 ] || stop "only binary files here"
+  binary=$((${#files[@]} - text))
+  echo "clean: $text files, no conflict markers, credentials, debug leftovers, untracked TODOs, or oversized files$([ "$binary" -eq 0 ] || echo " ($binary binary file(s) checked for size only)")"
   exit 0
 fi
 
+printf '%s\n' "$findings" | awk NF | sort | awk -F '\t' '
+  $1 != last { if (NR > 1) print ""; print $1 ":"; last = $1 }
+  { print "  " substr($2, 3) }'
 exit 1

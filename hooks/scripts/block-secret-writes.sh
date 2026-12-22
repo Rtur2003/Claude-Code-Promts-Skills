@@ -1,26 +1,9 @@
 #!/usr/bin/env bash
-# PreToolUse hook (matcher: Write|Edit). Denies writing content that looks like a live credential.
-# Reads the Claude Code hook JSON on stdin; emits a PreToolUse decision on stdout.
-set -euo pipefail
-
-payload="$(cat)"
-content="$(printf '%s' "$payload" | jq -r '.tool_input.content // .tool_input.new_string // empty')"
-
-if [ -z "$content" ]; then
-  exit 0
-fi
-
-# Known credential shapes: AWS keys, GitHub tokens, PEM private keys, generic sk- style API keys.
-if printf '%s' "$content" | grep -Eq \
-  'AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|-----BEGIN[[:space:]][A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9]{20,}\b'; then
-  jq -n '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: "This write contains what looks like a live credential (AWS key, GitHub token, private key, or API key). Use an environment variable or secret manager reference instead, or confirm with the user that this value is a placeholder."
-    }
-  }'
-  exit 0
-fi
-
-exit 0
+# PreToolUse hook (matcher: Write|Edit|NotebookEdit).
+# Denies new content that contains a live-looking credential. Only the text being written
+# is inspected, so an edit that removes a leaked key is allowed. Needs only bash and awk.
+case "${BASH_SOURCE[0]}" in */*) lib="${BASH_SOURCE[0]%/*}/lib" ;; *) lib=lib ;; esac
+LC_ALL=C awk -f "$lib/json-fields.awk" -f "$lib/secrets.awk" -f "$lib/secrets-main.awk" || {
+  echo "The credential guard could not run (awk failed), so the write was blocked." >&2
+  exit 2
+}

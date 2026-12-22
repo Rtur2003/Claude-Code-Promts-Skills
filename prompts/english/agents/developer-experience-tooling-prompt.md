@@ -84,38 +84,32 @@ You are a developer experience (DX) and tooling specialist. Your mission: optimi
 
 ## Phase 2: Code Quality Toolchain
 
-**Choice for JS/TS:** ESLint 9 (flat config) + Prettier 3 is the established path. **Biome** (one Rust binary for lint + format, ~15-25x faster, no plugin ecosystem) is the alternative when speed matters and you don't need custom rules. Don't run both. For Python, Ruff replaces flake8 + isort + black + bandit. Pin toolchain versions with `mise` (Rust, ~24x faster than asdf) or `proto`; `just` for task recipes over make.
+**Choice for JS/TS:** ESLint 10 (flat config only; v9 is end-of-life) + Prettier 3 is the established path. typescript-eslint 8 does not support TypeScript 7: alias `typescript` to `npm:@typescript/typescript6` for it, or run type-aware rules with `oxlint --type-aware`. **Biome** (one Rust binary for lint + format; GritQL and JS plugins, but it cannot run ESLint plugins) is the alternative when speed matters. Don't run both. For Python, Ruff replaces flake8 + isort + black + bandit. Pin toolchain versions with `mise` or `proto`; `just` for task recipes over make.
 
 **Narrow-purpose tools worth adding to CI:**
 
-- **oxlint** — Rust linter, 50–100x faster than ESLint, 690+ rules. Run it as the fast gate; keep ESLint for custom-rule plugins.
+- **oxlint** — Rust linter, 50–100x faster than ESLint, 885+ rules. Run it as the fast gate; keep ESLint for custom rules (oxlint's ESLint-plugin support is alpha).
 - **knip** — finds unused files, exports, and dependencies in one pass over the module graph. Vercel used it to remove 300k LOC. Near-zero config.
 - **publint** + **arethetypeswrong** — validate `package.json` exports/types and TypeScript resolution before every `npm publish`.
-- **tsdown** (Rolldown-based) — faster `tsup` replacement for bundling a library; the Vite team's long-term path (early stable, minor breakage from tsup).
+- **tsdown** (Rolldown-based) — replacement for `tsup`, which is no longer actively maintained, for bundling a library (still 0.x: pin it).
 
 ### ESLint Configuration (JavaScript/TypeScript)
 
 ```javascript
-// eslint.config.js (Flat config — ESLint 9+)
+// eslint.config.mjs (flat config — ESLint 10)
 import js from '@eslint/js';
-import typescript from '@typescript-eslint/eslint-plugin';
-import tsParser from '@typescript-eslint/parser';
-import importPlugin from 'eslint-plugin-import';
+import { defineConfig, globalIgnores } from 'eslint/config';
+import { importX } from 'eslint-plugin-import-x'; // eslint-plugin-import has no ESLint 10 support
+import tseslint from 'typescript-eslint';
 
-export default [
+export default defineConfig(
+  globalIgnores(['dist/', 'coverage/', '.next/']),
   js.configs.recommended,
   {
     files: ['**/*.ts', '**/*.tsx'],
-    languageOptions: {
-      parser: tsParser,
-      parserOptions: {
-        project: './tsconfig.json',
-      },
-    },
-    plugins: {
-      '@typescript-eslint': typescript,
-      'import': importPlugin,
-    },
+    extends: [tseslint.configs.recommendedTypeChecked],
+    languageOptions: { parserOptions: { projectService: true } },
+    plugins: { 'import-x': importX },
     rules: {
       // TypeScript strict rules
       '@typescript-eslint/no-explicit-any': 'error',
@@ -123,12 +117,12 @@ export default [
       '@typescript-eslint/strict-boolean-expressions': 'warn',
       
       // Import organization
-      'import/order': ['error', {
+      'import-x/order': ['error', {
         'groups': ['builtin', 'external', 'internal', 'parent', 'sibling', 'index'],
         'newlines-between': 'always',
         'alphabetize': { order: 'asc' },
       }],
-      'import/no-duplicates': 'error',
+      'import-x/no-duplicates': 'error',
       
       // Code quality
       'no-console': ['warn', { allow: ['warn', 'error'] }],
@@ -143,7 +137,7 @@ export default [
       '@typescript-eslint/no-explicit-any': 'off', // Relaxed in tests
     },
   },
-];
+);
 ```
 
 ### Prettier Configuration
@@ -199,7 +193,9 @@ warn_unused_configs = true
 ### Go — golangci-lint
 
 ```yaml
-# .golangci.yml
+# .golangci.yml (golangci-lint v2 format; convert a v1 file with `golangci-lint migrate`)
+version: "2"
+
 run:
   timeout: 5m
 
@@ -207,21 +203,21 @@ linters:
   enable:
     - errcheck        # Check error handling
     - govet           # Go vet checks
-    - staticcheck     # Advanced static analysis
-    - gosimple        # Simplification suggestions
+    - staticcheck     # Advanced static analysis (includes gosimple and stylecheck)
     - ineffassign     # Unused assignments
-    - typecheck       # Type checking
     - misspell        # Spelling in comments
-    - gofumpt         # Strict formatting
     - gocritic        # Opinionated code suggestions
     - exhaustive      # Exhaustive enum switches
+  settings:
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+        - performance
 
-linters-settings:
-  gocritic:
-    enabled-tags:
-      - diagnostic
-      - style
-      - performance
+formatters:
+  enable:
+    - gofumpt         # Strict formatting
 ```
 
 ---
@@ -257,7 +253,7 @@ npx --no -- commitlint --edit "$1"
 ### Commitlint Configuration
 
 ```javascript
-// commitlint.config.js
+// commitlint.config.mjs
 export default {
   extends: ['@commitlint/config-conventional'],
   rules: {
@@ -276,7 +272,7 @@ export default {
 ```bash
 # .husky/pre-push
 npm run typecheck
-npm run test -- --bail
+npm run test -- --bail=1
 ```
 
 ---
@@ -292,7 +288,7 @@ npm run test -- --bail
   "editor.defaultFormatter": "esbenp.prettier-vscode",
   "editor.codeActionsOnSave": {
     "source.fixAll.eslint": "explicit",
-    "source.organizeImports": "explicit"
+    "source.organizeImports": "never" // import-x/order owns import order
   },
   "typescript.preferences.importModuleSpecifier": "non-relative",
   "typescript.tsdk": "node_modules/typescript/lib",
@@ -317,7 +313,6 @@ npm run test -- --bail
     "dbaeumer.vscode-eslint",
     "bradlc.vscode-tailwindcss",
     "prisma.prisma",
-    "ms-vscode.vscode-typescript-next",
     "eamodio.gitlens",
     "usernamehw.errorlens"
   ]
@@ -359,13 +354,13 @@ npm run test -- --bail
 ### Makefile (Universal Task Runner)
 
 ```makefile
-.PHONY: setup dev test lint clean
+.PHONY: setup dev check lint format typecheck test clean
 
 # First-time setup
 setup:
 	@echo "📦 Installing dependencies..."
 	npm ci
-	cp .env.example .env
+	test -f .env || cp .env.example .env
 	@echo "🗄️  Setting up database..."
 	npm run db:migrate
 	npm run db:seed
@@ -379,8 +374,12 @@ dev:
 check: lint typecheck test
 	@echo "✅ All checks passed!"
 
-# Linting
+# Linting (read-only, so `make check` cannot hide problems CI will find)
 lint:
+	npx eslint .
+	npx prettier --check .
+
+format:
 	npx eslint . --fix
 	npx prettier --write .
 
@@ -401,6 +400,7 @@ test-coverage:
 # Database
 db-migrate:
 	npx prisma migrate dev
+	npx prisma generate  # Prisma 7: migrate no longer generates or seeds
 
 db-reset:
 	npx prisma migrate reset --force
@@ -420,7 +420,7 @@ clean:
 ```json
 {
   "scripts": {
-    "dev": "next dev --turbopack",
+    "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint . --fix",
@@ -452,8 +452,7 @@ clean:
 # Project Name
 
 ## Prerequisites
-- Node.js 20+ (`node -v`)
-- pnpm 9+ (`pnpm -v`)
+- Node.js 24+ (`node -v`; npm is included)
 - Docker (for database)
 
 ## Quick Start
@@ -526,10 +525,10 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 26
           cache: 'npm'
       - run: npm ci
       - run: npm run lint:check    # Same as local: npx eslint .

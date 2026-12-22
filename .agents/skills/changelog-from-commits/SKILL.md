@@ -14,24 +14,24 @@ Parses `git log` against the [Conventional Commits](https://www.conventionalcomm
 ## Usage
 
 ```bash
-bash ${CLAUDE_SKILL_DIR}/scripts/generate.sh [from-ref] [to-ref]
+bash ".agents/skills/changelog-from-commits/scripts/generate.sh" [from-ref] [to-ref]
 ```
 
-- `from-ref` defaults to the most recent tag, or the repo's root commit if there are no tags.
+- `from-ref` defaults to the most recent tag before `to-ref`, or the whole history if there are no tags.
 - `to-ref` defaults to `HEAD`.
-- Requires a git repository; exits 2 if run outside one.
+- Needs `git` and `awk`, and works with the bash 3.2 that macOS ships. Exits 2 outside a repository or for a ref that does not exist.
 - Prints Markdown to stdout — pipe into a file, or paste directly into `CHANGELOG.md`.
 
 ```bash
-bash ${CLAUDE_SKILL_DIR}/scripts/generate.sh v1.2.0 HEAD > /tmp/new-entries.md
-bash ${CLAUDE_SKILL_DIR}/scripts/generate.sh                    # since the last tag, to HEAD
+bash ".agents/skills/changelog-from-commits/scripts/generate.sh" v1.2.0 HEAD > /tmp/new-entries.md
+bash ".agents/skills/changelog-from-commits/scripts/generate.sh"                    # since the last tag, to HEAD
 ```
 
 ## What it gets right and what it doesn't
 
 **Reliable:** `type(scope)!: subject` parsing, breaking-change detection (`!` or a `BREAKING CHANGE:` footer), section grouping, short-hash linking, merge commits excluded automatically.
 
-**Falls back to "Other":** any commit whose subject doesn't start with a known Conventional Commits type (`feat`/`fix`/`perf`/`refactor`/`docs`/`test`/`build`/`ci`/`chore`) — including free-text subjects like "Initial plan" or "Add X". A repo that doesn't consistently use Conventional Commits will produce a large "Other" section; that's an honest signal about the commit history, not a script bug. See it happen: run this against this library's own pre-2.0 history and most entries land in Other because they predate the Conventional Commits convention adopted later.
+**Falls back to "Other":** any commit whose subject doesn't start with a known Conventional Commits type (`feat`/`fix`/`perf`/`refactor`/`docs`/`test`/`build`/`ci`/`style`/`revert`/`chore`) — including free-text subjects like "Initial plan" or "Add X". A repo that doesn't consistently use Conventional Commits will produce a large "Other" section; that's an honest signal about the commit history, not a script bug. See it happen: run this against this library's own pre-2.0 history and most entries land in Other because they predate the Conventional Commits convention adopted later.
 
 **Not attempted:** rewriting or improving commit subjects, deduplicating near-identical entries, or inferring a type the author didn't declare.
 

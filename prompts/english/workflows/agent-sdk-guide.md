@@ -29,7 +29,7 @@ D → DEPLOY    — Docker / cloud / CI; API key auth, never claude.ai login
 | Interactive development, one-off terminal tasks | **Claude Code CLI** |
 | An agent loop in another language | **CLI as a subprocess**: `claude -p --output-format json` |
 | Direct Messages API calls, your own tool loop | **Client SDK** (`anthropic` / `@anthropic-ai/sdk`) |
-| Long-running async agents without managing your own sandbox | **Managed Agents** (hosted REST API; Anthropic runs the loop and the sandbox) |
+| Long-running async agents without running the loop yourself | **Managed Agents** (hosted REST API; Anthropic runs the loop, in its sandbox or one you host) |
 
 The SDK gives you Claude Code's built-in tools (Read/Write/Edit/Bash/Glob/Grep/WebSearch/WebFetch), agent loop, context management, hooks, subagents, MCP, permissions, sessions, and skills/commands/memory loaded from `.claude/` and `~/.claude/`.
 
@@ -39,7 +39,7 @@ The "Claude Code SDK" was renamed the **Claude Agent SDK**.
 
 ## Install
 
-**TypeScript** (`@anthropic-ai/claude-agent-sdk`), Node 18+:
+**TypeScript** (`@anthropic-ai/claude-agent-sdk`), Node 18.14+:
 
 ```bash
 npm init -y
@@ -119,18 +119,19 @@ For background jobs and CI, collect all messages instead of streaming — see th
 
 | Option | Purpose |
 |---|---|
-| `allowedTools` / `allowed_tools` | Pre-approve these tools. Common sets: `["Read","Glob","Grep"]` read-only, `["Read","Edit","Glob"]` modify code, `["Read","Edit","Bash","Glob","Grep"]` full automation. |
-| `permissionMode` / `permission_mode` | `default`, `acceptEdits`, `plan`, `bypassPermissions`. |
-| `systemPrompt` / `system_prompt` | Custom system prompt, or `{ preset: "claude_code" }` to use Claude Code's. |
+| `allowedTools` / `allowed_tools` | Pre-approve these tools. It does not remove the others: use `tools` to limit which built-in tools exist, and `disallowedTools` to deny. Common sets: `["Read","Glob","Grep"]` read-only, `["Read","Edit","Glob"]` modify code, `["Read","Edit","Bash","Glob","Grep"]` full automation. |
+| `permissionMode` / `permission_mode` | `default`, `acceptEdits`, `plan`, `dontAsk`, `auto`, `bypassPermissions`. |
+| `systemPrompt` / `system_prompt` | Custom system prompt, or `{ type: "preset", preset: "claude_code" }` to use Claude Code's. Omitted, the SDK uses a minimal prompt without Claude Code's security and safety instructions. |
 | `mcpServers` / `mcp_servers` | MCP server config (inline or from `.mcp.json`). |
-| `add_dirs` / `additionalDirectories` | Extra directories; also loads their `.claude/skills/` and `.claude/commands/`. |
-| `settingSources` / `setting_sources` | Which settings layers to load — include `project` to load `.claude/` skills, commands, subagents. |
+| `additionalDirectories` / `add_dirs` | Extra directories; also loads their `.claude/skills/` and `.claude/commands/`. |
+| `settingSources` / `setting_sources` | Which settings layers to load. Omitted, all of `user`, `project`, and `local` load; `[]` loads none of them. |
 | `model`, `effort` | Model and effort level. |
-| `maxTurns` | Cap the agent loop. |
+| `maxTurns` / `max_turns`, `maxBudgetUsd` / `max_budget_usd` | Cap the agent loop by turns or by estimated spend. |
 | `hooks` | Intercept tool calls, add context, block actions. |
-| `canUseTool` (TS) | A callback that approves or denies each tool call. |
+| `canUseTool` / `can_use_tool` | A callback that decides each call no rule or mode has already resolved. |
+| `outputFormat` / `output_format` | `{ type: "json_schema", schema }` for validated JSON results. |
 
-Add web search: `allowedTools: [...,"WebSearch"]`. Custom tools: define an in-process MCP server. Structured output: request validated JSON from the workflow.
+Add web search: `allowedTools: [...,"WebSearch"]`. Custom tools: define an in-process MCP server.
 
 ---
 
@@ -138,17 +139,18 @@ Add web search: `allowedTools: [...,"WebSearch"]`. Custom tools: define an in-pr
 
 The SDK loads project instructions, skills, hooks, subagents, and memory from `.claude/` and `~/.claude/` the same way Claude Code does — **when the `project` setting source is enabled** (the default). If you pass `settingSources` / `setting_sources` explicitly, include `project`.
 
-- **System prompt:** `{ preset: "claude_code" }` uses Claude Code's system prompt; a string replaces it entirely; `{ preset: "claude_code", append: "..." }` extends it.
+- **System prompt:** `{ type: "preset", preset: "claude_code" }` uses Claude Code's system prompt; add `append: "..."` to extend it; a string replaces it entirely.
 - **Skills:** control which the agent can invoke with the skills option.
 - **Subagents:** define inline or load from `.claude/agents/`.
 - **Plugins:** load by local path.
 - **Sessions:** persist conversation history; resume or fork later; mirror transcripts to S3/Redis/your backend.
+- **Isolation:** default options read the host's user settings and memory, so they do not isolate tenants. Give each tenant its own filesystem, pass `settingSources: []`, and set `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in `env`. Managed policy and `~/.claude.json` are still read.
 
 ---
 
 ## Permissions
 
-The SDK evaluates the active `permissionMode` together with your allow/deny rules in a fixed order. For anything beyond a trusted sandbox, do not use `bypassPermissions` — scope `allowedTools` and use `default` or `acceptEdits`, or supply a `canUseTool` callback / `PermissionRequest` hook that approves each call against your own policy.
+The SDK evaluates the active `permissionMode` together with your allow/deny rules in a fixed order. In `default` mode, a call that needs approval and has no rule, hook, or callback to approve it is denied. For anything beyond a trusted sandbox, do not use `bypassPermissions` — scope `allowedTools` and use `dontAsk` for a fixed allowlist, or `default` with a `canUseTool` callback for case-by-case decisions. The callback never sees calls that `allowedTools` already approved; use a `PreToolUse` hook to check every call.
 
 | Tools granted | Agent can |
 |---|---|

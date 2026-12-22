@@ -200,7 +200,7 @@ const paymentCircuit = new CircuitBreaker(3, 60000);
 
 const result = await paymentCircuit.execute(
   () => paymentService.charge(amount),
-  () => queueForLater(amount), // fallback: queue and process later
+  () => queueForLater(amount), // fallback: reuse the idempotency key, a timed-out charge may have succeeded
 );
 ```
 
@@ -216,6 +216,7 @@ interface RetryConfig {
   onRetry?: (attempt: number, error: Error) => void;
 }
 
+// Only wrap idempotent operations: reads, PUT/DELETE, or POST with an idempotency key
 async function withRetry<T>(
   fn: () => Promise<T>,
   config: RetryConfig = { maxRetries: 3, baseDelay: 1000, maxDelay: 30000, backoffFactor: 2 },
@@ -249,13 +250,16 @@ async function withRetry<T>(
 
 // Usage
 const data = await withRetry(
-  () => fetch('https://api.example.com/data').then(r => r.json()),
+  () => fetch('https://api.example.com/data').then(r => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`); // fetch does not reject on 4xx/5xx
+    return r.json();
+  }),
   {
     maxRetries: 3,
     baseDelay: 1000,
     maxDelay: 10000,
     backoffFactor: 2,
-    retryableErrors: ['ECONNRESET', 'ETIMEDOUT', '503'],
+    retryableErrors: ['fetch failed', 'HTTP 429', 'HTTP 503'],
     onRetry: (attempt, err) => logger.warn(`Retry ${attempt}: ${err.message}`),
   },
 );
@@ -282,15 +286,16 @@ class Bulkhead {
       await new Promise<void>((resolve, reject) => {
         this.queue.push({ resolve, reject });
       });
+    } else {
+      this.active++;
     }
     
-    this.active++;
     try {
       return await fn();
     } finally {
-      this.active--;
       const next = this.queue.shift();
-      if (next) next.resolve();
+      if (next) next.resolve(); // hand the slot over, so the limit is never exceeded
+      else this.active--;
     }
   }
 }
@@ -304,7 +309,7 @@ const apiBulkhead = new Bulkhead(10, 50);       // Max 10 concurrent external AP
 
 ```typescript
 async function withTimeout<T>(
-  fn: () => Promise<T>,
+  fn: (signal: AbortSignal) => Promise<T>, // pass the signal on, or the work keeps running
   timeoutMs: number,
   errorMessage = 'Operation timed out',
 ): Promise<T> {
@@ -314,10 +319,10 @@ async function withTimeout<T>(
   
   try {
     const result = await Promise.race([
-      fn(),
+      fn(controller.signal),
       new Promise<never>((_, reject) => {
         controller.signal.addEventListener('abort', () => {
-          reject(new AppError(errorMessage, 'TIMEOUT', 408));
+          reject(new AppError(errorMessage, 'TIMEOUT', 504)); // upstream timeout, not 408
         });
       }),
     ]);
@@ -329,7 +334,7 @@ async function withTimeout<T>(
 
 // Usage
 const data = await withTimeout(
-  () => externalApi.fetchData(),
+  (signal) => externalApi.fetchData({ signal }),
   5000, // 5 second timeout
   'External API did not respond in time',
 );
@@ -441,7 +446,7 @@ app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
   });
 });
 
-// Async route wrapper — catches unhandled promise rejections
+// Async route wrapper — Express 4 only: Express 5 forwards rejected promises to the error handler
 function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
     fn(req, res, next).catch(next);
@@ -503,12 +508,12 @@ class ResilientServiceClient {
     return this.bulkhead.execute(() =>
       this.circuit.execute(
         () => withTimeout(
-          () => withRetry(
-            () => fetch(`${this.baseUrl}${path}`, options).then(r => {
+          (signal) => withRetry(
+            () => fetch(`${this.baseUrl}${path}`, { ...options, signal }).then(r => {
               if (!r.ok) throw new ExternalServiceError(this.baseUrl);
               return r.json() as Promise<T>;
             }),
-            { maxRetries: 2, baseDelay: 500, maxDelay: 3000, backoffFactor: 2 },
+            { maxRetries: (options?.method ?? 'GET') === 'GET' ? 2 : 0, baseDelay: 500, maxDelay: 3000, backoffFactor: 2 },
           ),
           10000, // 10s timeout
         ),
@@ -548,7 +553,7 @@ function logError(error: AppError, req?: Request): void {
     requestId: req?.headers['x-request-id'] as string,
     userId: req?.user?.id,
     service: process.env.SERVICE_NAME || 'unknown',
-    stack: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+    stack: error.stack, // server-side log only, never in the response
     context: error.context,
   };
   
@@ -562,7 +567,7 @@ function logError(error: AppError, req?: Request): void {
 - [ ] All errors logged with structured context
 - [ ] Request IDs for tracing across services
 - [ ] No sensitive data in error messages or logs
-- [ ] Stack traces only in development
+- [ ] Stack traces logged server-side in every environment, never returned to clients
 - [ ] Error rates monitored with alerts
 - [ ] Distinguish operational vs programming errors
 - [ ] Dead letter queue for failed async operations

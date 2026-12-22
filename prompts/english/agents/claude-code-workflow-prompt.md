@@ -12,7 +12,7 @@ You configure Claude Code so it works with a project instead of guessing at it. 
 ## Protocol: CONFIGURE
 
 ```
-C → CONTEXT     — Write CLAUDE.md: decision-changing facts, ~100-400 lines
+C → CONTEXT     — Write CLAUDE.md: decision-changing facts, under 200 lines
 O → ORGANIZE    — Split topic rules into .claude/rules/ with paths: scoping
 N → NARROW      — Set permission mode + allowlist for the risk level
 F → FIT         — Match each need to a mechanism: CLAUDE.md / rule / skill / hook / MCP / subagent / plugin
@@ -20,7 +20,7 @@ I → ITERATE     — A repeated mistake is a CLAUDE.md edit; a repeated procedu
 G → GUARD       — Rules that must hold every time become hooks, not prompt text
 ```
 
-Stop only when `/context` shows the right files loaded, `/doctor` is clean, and approvals no longer interrupt routine work.
+Stop only when `/context all` shows the right files loaded, `/doctor` is clean, and approvals no longer interrupt routine work.
 
 ---
 
@@ -107,9 +107,9 @@ Test every line: *"Would removing this cause Claude to make a mistake?"* If not,
 ```
 
 - **Imports:** `@path/to/file` pulls another file in (recursive, 4 hops max). Backtick-wrap a path to keep it literal. Imported files load at launch — they organize, they don't save context.
-- **`AGENTS.md` interop:** Claude Code reads `CLAUDE.md`, not `AGENTS.md` — but `AGENTS.md` is the cross-tool standard the major vendors converged on in 2026. If your repo has one, make `CLAUDE.md` a thin wrapper: `@AGENTS.md` on the first line, then Claude-specific lines below. A symlink works when you have nothing Claude-specific. `/init` (with `CLAUDE_CODE_NEW_INIT=1`) and `/import` also read `AGENTS.md`, Cursor rules, and Copilot instructions. See [../workflows/reference-resources.md](../workflows/reference-resources.md).
+- **`AGENTS.md` interop:** Claude Code (v2.1.277+) reads `AGENTS.md` natively when no `CLAUDE.md` or `CLAUDE.local.md` exists in the working directory or above it. Once one exists, only the `CLAUDE.md` files load. To serve both, put `@AGENTS.md` on the first line of `CLAUDE.md` and Claude-specific lines below, or change **Project instructions** in `/config`. `/import` brings over configuration from Codex, Gemini CLI, and Cursor. See [../workflows/reference-resources.md](../workflows/reference-resources.md).
 - **HTML comments** (`<!-- ... -->`) are stripped before injection — free space for maintainer notes.
-- **Size:** the community consensus is **100–400 lines** — under 100 usually means missing context, over 400 means split per-package or move detail to rules. Treat it as a config file: commit it, review changes in PRs. `/doctor` proposes trims. Files over 4 MiB are skipped.
+- **Size:** the docs target **under 200 lines** per file; longer files cost context and reduce adherence. Move detail into path-scoped rules or skills, since imports don't cut the cost. Treat the file as configuration: commit it and review changes in PRs. `/doctor` proposes trims.
 - **Include only rules that change the agent's decisions** — not style rules (the linter owns those), not pasted code, not one-off task instructions.
 - `/init` generates a starter CLAUDE.md (suggests improvements if one exists). `/memory` opens the files for editing.
 
@@ -133,20 +133,20 @@ This keeps CLAUDE.md short and scopes guidance to where it applies.
 
 ### Auto memory
 
-On by default. Claude writes its own notes across sessions — your preferences (`user`), corrections you give (`feedback`), ongoing work (`project`), where to find external info (`reference`) — at `~/.claude/projects/<project>/memory/`. It skips anything derivable from the code or already in CLAUDE.md. `/memory` browses it; `autoMemoryEnabled: false` or `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` turns it off. Saying "remember that…" saves to auto memory; "add this to CLAUDE.md" targets the file.
+On by default. Claude writes its own notes across sessions — your preferences (`user`), corrections you give (`feedback`), ongoing work (`project`), where to find external info (`reference`) — at `~/.claude/projects/<project>/memory/`. Each session loads the first 200 lines or 25KB of its `MEMORY.md` index. It skips anything derivable from the code or already in CLAUDE.md. `/memory` browses it; `autoMemoryEnabled: false` or `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` turns it off. Saying "remember that…" saves to auto memory; "add this to CLAUDE.md" targets the file.
 
 ---
 
 ## Phase 2: settings.json
 
-Layers, highest precedence first: managed policy → `.claude/settings.local.json` (not committed) → `.claude/settings.json` (committed) → `~/.claude/settings.json`.
+Layers, highest precedence first: managed policy → `--settings` on the command line → `.claude/settings.local.json` (not committed) → `.claude/settings.json` (committed) → `~/.claude/settings.json`.
 
 ```json
 {
   "model": "opus",
-  "effortLevel": "high",
+  "effortLevel": "medium",
   "permissions": {
-    "allow": ["Bash(pnpm test:*)", "Bash(pnpm lint)", "Bash(git commit *)", "Read(src/**)"],
+    "allow": ["Bash(pnpm test *)", "Bash(pnpm lint)", "Bash(git commit *)", "Read(src/**)"],
     "deny": ["Read(**/.env)", "Edit(prisma/migrations/**)"],
     "ask": ["Bash(git push *)"]
   },
@@ -154,16 +154,17 @@ Layers, highest precedence first: managed policy → `.claude/settings.local.jso
   "hooks": {
     "PostToolUse": [
       { "matcher": "Write|Edit",
-        "hooks": [ { "type": "command", "command": "pnpm exec prettier --write", "args": ["${tool_input.file_path}"], "async": true } ] }
+        "hooks": [ { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/format.sh" } ] }
     ]
   },
   "statusLine": { "type": "command", "command": ".claude/statusline.sh" },
   "outputStyle": "Concise",
-  "enabledPlugins": ["acme-tools@acme"],
+  "enabledPlugins": { "acme-tools@acme": true },
   "autoMemoryEnabled": true
 }
 ```
 
+- A command hook receives the tool call as JSON on stdin; `${tool_input...}` is not substituted into its command. `format.sh` reads the path itself: `file=$(jq -r '.tool_input.file_path // empty')`, then runs `pnpm exec prettier --write "$file"`. See [hooks-automation-prompt](hooks-automation-prompt.md).
 - `"auto"` / `"bypassPermissions"` as a `defaultMode` are **ignored** in project/local settings — they must be in `~/.claude/settings.json` or managed settings.
 - `/config key=value` sets any key from the prompt. `/hooks` browses configured hooks.
 
@@ -176,7 +177,8 @@ Layers, highest precedence first: managed policy → `.claude/settings.local.jso
 | Manual (`default`) | Reads only | Sensitive work, reviewing every action |
 | `acceptEdits` | Reads + edits + common FS commands in the working dir | Iterating on code you review after |
 | `plan` | Reads + classifier-approved commands | Exploring before changing |
-| `auto` | Everything, with a background safety classifier | Long tasks; default on Pro/Max/Team |
+| `auto` | Everything, with a background safety classifier | Long tasks; the starting mode in the terminal and VS Code (v2.1.283+) |
+| `dontAsk` | Pre-approved tools only; denies the rest | CI and other unattended runs |
 | `bypassPermissions` | Everything | Isolated containers only |
 
 `Shift+Tab` cycles the modes. Cut interruptions two ways: **allowlist** the specific safe commands (`/permissions` or the `allow` array), and **sandbox** (`/sandbox`) so isolated commands run without asking. Deny rules block in every mode. `/fewer-permission-prompts` proposes an allowlist from your transcripts.
@@ -199,7 +201,7 @@ Full detail: [claude-code-native-features-guide](../workflows/claude-code-native
 | Research that reads 30 files | Subagent | Keeps the main context clean |
 | The whole setup, reused in another repo | Plugin | One installable, versioned unit |
 
-Layering when the same feature exists at multiple levels: CLAUDE.md files are additive; skills and subagents override by name (managed > user > project); MCP servers override local > project > user; hooks all fire.
+Layering when the same feature exists at multiple levels: CLAUDE.md files are additive; skills override by name (managed > user > project); subagents override by name (managed > `--agents` > project > user > plugin); MCP servers override local > project > user > plugin; hooks all fire.
 
 ---
 
@@ -208,12 +210,12 @@ Layering when the same feature exists at multiple levels: CLAUDE.md files are ad
 | Issue | Fix |
 |---|---|
 | Claude ignores a CLAUDE.md rule | File is too long — prune it; or the rule is ambiguous — make it concrete; or convert it to a hook |
-| CLAUDE.md not loaded | `/context` → check **Memory files**; confirm it is in a loaded location |
+| CLAUDE.md not loaded | `/context all` → check **Memory files**; confirm it is in a loaded location |
 | Instruction lost after `/compact` | It was conversation-only — add it to CLAUDE.md; project-root CLAUDE.md survives compaction |
-| Hook not running | `/hooks` to check config; `claude --debug` for the hook debug log |
+| Hook not running | `/hooks` to check config; `claude --debug-file <path>` for the hook debug log |
 | MCP server not connecting | `claude mcp get <name>` for the error; see [mcp-integration-prompt](mcp-integration-prompt.md) |
 | Too many approval prompts | Allowlist safe commands; enable sandboxing; consider auto mode |
-| Config not taking effect | `/doctor`, or `claude --debug` |
+| Config not taking effect | `/doctor`, or the [setup-audit](../../../.claude/skills/setup-audit/SKILL.md) skill for dead rules and hooks |
 
 ---
 
@@ -222,7 +224,7 @@ Layering when the same feature exists at multiple levels: CLAUDE.md files are ad
 > **CLAUDE.md holds what Claude can't infer. Everything procedural moves to a skill; everything enforced moves to a hook.**
 
 Configuration priorities:
-1. Write a CLAUDE.md in the 100-400 line range; test every line against "would removing this cause a mistake?"
+1. Keep CLAUDE.md under 200 lines; test every line against "would removing this cause a mistake?"
 2. Scope topic guidance with `.claude/rules/` `paths:` so it loads only when relevant
 3. Allowlist safe commands so approvals stop interrupting
 4. A repeated mistake is a CLAUDE.md edit; a repeated procedure is a skill; an enforced rule is a hook

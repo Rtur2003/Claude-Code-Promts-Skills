@@ -19,7 +19,7 @@ You are tasked with performing a security audit on an existing Node.js/Express A
 ## Audit Scope
 
 **Application**: Payment processing REST API
-**Stack**: Node.js 18, Express 4, MongoDB, Stripe SDK
+**Stack**: Node.js 18 (end of life since April 2025), Express 4, MongoDB, Stripe SDK
 **Endpoints**: 23 routes across 5 routers
 **Authentication**: JWT with custom implementation
 **Data Sensitivity**: PII (names, emails), payment tokens
@@ -40,21 +40,18 @@ npm audit
 
 ```
 # Results
-found 12 vulnerabilities (3 critical, 4 high, 5 moderate)
+found 12 vulnerabilities (1 critical, 4 high, 7 moderate)
 
 ┌──────────────┬────────────────────────────────────────┐
-│ Critical     │ jsonwebtoken < 9.0.0                   │
-│              │ JWT verification bypass via algorithm   │
-│              │ confusion attack                        │
+│ Critical     │ mongoose 8.x < 8.9.5                   │
+│              │ CVE-2025-23061: search injection       │
 ├──────────────┼────────────────────────────────────────┤
-│ Critical     │ mongoose < 7.0.0                       │
-│              │ Prototype pollution in query parsing    │
+│ High         │ multer < 2.0.0                         │
+│              │ CVE-2025-47935: DoS, unclosed streams  │
 ├──────────────┼────────────────────────────────────────┤
-│ Critical     │ multer < 1.4.5                         │
-│              │ Path traversal in file uploads          │
-├──────────────┼────────────────────────────────────────┤
-│ High         │ express-session < 1.18.0               │
-│              │ Session fixation vulnerability          │
+│ Moderate     │ jsonwebtoken < 9.0.0                   │
+│              │ CVE-2022-23540: signature validation   │
+│              │ bypass via insecure default algorithm  │
 └──────────────┴────────────────────────────────────────┘
 ```
 
@@ -110,7 +107,8 @@ const jwt = require('jsonwebtoken');
 const authenticate = (req, res, next) => {
     const token = req.headers.authorization?.split(' ')[1];
 
-    // Algorithm not specified — allows "none" algorithm attack
+    // Algorithm not specified: with jsonwebtoken < 9 and an unset JWT_SECRET,
+    // unsigned ("none") tokens are accepted (CVE-2022-23540)
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     req.user = decoded;
     next();
@@ -119,7 +117,7 @@ const authenticate = (req, res, next) => {
 
 **Attack Vector**:
 ```javascript
-// Attacker crafts a token with "none" algorithm
+// Works in any environment where JWT_SECRET is missing or empty
 const header = Buffer.from('{"alg":"none","typ":"JWT"}').toString('base64url');
 const payload = Buffer.from('{"userId":"admin-id","role":"admin"}').toString('base64url');
 const maliciousToken = `${header}.${payload}.`;
@@ -259,7 +257,7 @@ const users = await User.find({
 const sanitize = require('mongo-sanitize');
 
 const searchUsers = async (req, res) => {
-    const name = sanitize(req.query.name);
+    const name = String(req.query.name ?? '');
     const role = sanitize(req.query.role);
 
     const allowedRoles = ['user', 'editor'];
@@ -268,7 +266,7 @@ const searchUsers = async (req, res) => {
     }
 
     const users = await User.find({
-        name: { $regex: new RegExp(escapeRegex(name), 'i') },
+        ...(name && { name: { $regex: new RegExp(escapeRegex(name), 'i') } }),
         ...(role && { role }),
     }).select('-password -__v');
 
@@ -286,7 +284,9 @@ function escapeRegex(str) {
 // BEFORE (vulnerable)
 const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-// AFTER (secure)
+// AFTER (secure) — also upgrade jsonwebtoken to 9.x
+if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is required'); // fail at startup
+
 const authenticate = (req, res, next) => {
     try {
         const token = req.headers.authorization?.split(' ')[1];
@@ -380,7 +380,7 @@ const rateLimit = require('express-rate-limit');
 
 const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,  // 15 minutes
-    max: 5,                     // 5 attempts per window
+    limit: 5,                   // 5 attempts per window
     message: { error: 'Too many attempts, please try again later' },
     standardHeaders: true,
     legacyHeaders: false,
@@ -398,7 +398,7 @@ router.post('/forgot-password', authLimiter, authController.forgotPassword);
 ```markdown
 ## Security Audit Report — Payment API
 
-**Date**: 2024-01-15
+**Date**: 2026-12-15
 **Auditor**: AI Security Agent
 **Scope**: Full application audit (code, dependencies, configuration)
 
@@ -442,7 +442,7 @@ All critical and high severity issues have been remediated.
 ```
 security(audit): remediate critical and high vulnerabilities
 
-Fix 12 security vulnerabilities found during audit:
+Fix 11 of 12 findings from the audit (request ID tracking deferred):
 - Patch NoSQL injection in user search
 - Enforce JWT algorithm to prevent confusion attacks
 - Add ownership validation to prevent IDOR

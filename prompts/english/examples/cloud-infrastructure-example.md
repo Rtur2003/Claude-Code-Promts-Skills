@@ -45,7 +45,7 @@
 # modules/networking/main.tf
 module "vpc" {
   source  = "terraform-aws-modules/vpc/aws"
-  version = "~> 5.0"
+  version = "~> 6.0"
 
   name = "${var.project}-vpc"
   cidr = "10.0.0.0/16"
@@ -75,10 +75,10 @@ module "vpc" {
 # modules/compute/eks.tf
 module "eks" {
   source  = "terraform-aws-modules/eks/aws"
-  version = "~> 20.0"
+  version = "~> 21.0"
 
-  cluster_name    = "${var.project}-cluster"
-  cluster_version = "1.29"
+  name               = "${var.project}-cluster"
+  kubernetes_version = "1.37"
 
   vpc_id     = var.vpc_id
   subnet_ids = var.private_subnet_ids
@@ -86,8 +86,9 @@ module "eks" {
   # Enable IRSA for pod-level IAM
   enable_irsa = true
 
-  cluster_endpoint_public_access = true
-  cluster_endpoint_private_access = true
+  endpoint_public_access       = true
+  endpoint_public_access_cidrs = var.admin_cidrs
+  endpoint_private_access      = true
 
   eks_managed_node_groups = {
     general = {
@@ -101,10 +102,10 @@ module "eks" {
   }
 
   # Cluster add-ons
-  cluster_addons = {
-    coredns    = { most_recent = true }
-    kube-proxy = { most_recent = true }
-    vpc-cni    = { most_recent = true }
+  addons = {
+    coredns    = {}
+    kube-proxy = {}
+    vpc-cni    = { before_compute = true }
   }
 
   tags = var.common_tags
@@ -116,14 +117,14 @@ module "eks" {
 # modules/database/rds.tf
 module "rds" {
   source  = "terraform-aws-modules/rds/aws"
-  version = "~> 6.0"
+  version = "~> 7.0"
 
   identifier = "${var.project}-postgres"
 
   engine               = "postgres"
-  engine_version       = "16.1"
-  family               = "postgres16"
-  major_engine_version = "16"
+  engine_version       = "18.7"
+  family               = "postgres18"
+  major_engine_version = "18"
   instance_class       = "db.t3.medium"
   allocated_storage    = 50
 
@@ -149,20 +150,10 @@ module "rds" {
   tags = var.common_tags
 }
 
-# Store credentials in Secrets Manager
-resource "aws_secretsmanager_secret" "db_credentials" {
-  name = "${var.project}/db-credentials"
-}
-
-resource "aws_secretsmanager_secret_version" "db_credentials" {
-  secret_id = aws_secretsmanager_secret.db_credentials.id
-  secret_string = jsonencode({
-    username = module.rds.db_instance_username
-    password = random_password.db.result
-    host     = module.rds.db_instance_address
-    port     = module.rds.db_instance_port
-    dbname   = var.db_name
-  })
+# RDS creates the master password in Secrets Manager (module default), so it never
+# reaches Terraform state. Sync it into Kubernetes with External Secrets Operator.
+output "db_master_secret_arn" {
+  value = module.rds.db_instance_master_user_secret_arn
 }
 ```
 
@@ -225,7 +216,7 @@ spec:
       topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: topology.kubernetes.io/zone
-        whenUnsatisfied: DoNotSchedule
+        whenUnsatisfiable: DoNotSchedule
         labelSelector:
           matchLabels:
             app: api-server
@@ -267,8 +258,8 @@ spec:
 ✅ HPA configured for auto-scaling
 
 ⚠️ Issues Found:
-1. No ingress controller — need ALB Ingress
-2. No TLS termination — need cert-manager
+1. No ingress controller — need AWS Load Balancer Controller
+2. No TLS termination — need an ACM certificate on the ALB
 3. No monitoring — need CloudWatch + Prometheus
 ```
 
@@ -294,7 +285,7 @@ metadata:
     alb.ingress.kubernetes.io/scheme: internet-facing
     alb.ingress.kubernetes.io/target-type: ip
     alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:us-east-1:123456:certificate/xxx
-    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
     alb.ingress.kubernetes.io/ssl-redirect: "443"
     alb.ingress.kubernetes.io/healthcheck-path: /health/ready
 spec:
@@ -325,11 +316,15 @@ env:
   ECR_REPOSITORY: api-server
   EKS_CLUSTER: myproject-cluster
 
+permissions:
+  contents: read
+  id-token: write  # required for OIDC role assumption
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: npm ci && npm test
       - run: npm run lint
 
@@ -339,8 +334,8 @@ jobs:
     outputs:
       image-tag: ${{ steps.build.outputs.image-tag }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -359,14 +354,16 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
       - run: aws eks update-kubeconfig --name $EKS_CLUSTER
       - run: |
           kubectl set image deployment/api-server \
-            api=${{ needs.build-and-push.outputs.image-tag }} \
+            api=${{ steps.ecr.outputs.registry }}/$ECR_REPOSITORY:${{ needs.build-and-push.outputs.image-tag }} \
             -n production
           kubectl rollout status deployment/api-server -n production --timeout=300s
 ```
@@ -378,8 +375,9 @@ resource "aws_cloudwatch_metric_alarm" "cpu_high" {
   alarm_name          = "${var.project}-cpu-high"
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 2
-  metric_name         = "CPUUtilization"
-  namespace           = "AWS/ECS"
+  metric_name         = "node_cpu_utilization"
+  namespace           = "ContainerInsights"
+  dimensions          = { ClusterName = var.cluster_name }
   period              = 300
   statistic           = "Average"
   threshold           = 80
@@ -390,8 +388,9 @@ resource "aws_cloudwatch_metric_alarm" "error_rate" {
   alarm_name          = "${var.project}-error-rate"
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 2
-  metric_name         = "5XXError"
+  metric_name         = "HTTPCode_Target_5XX_Count"
   namespace           = "AWS/ApplicationELB"
+  dimensions          = { LoadBalancer = var.alb_arn_suffix }
   period              = 300
   statistic           = "Sum"
   threshold           = 50

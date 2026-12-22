@@ -3,17 +3,17 @@
 > **Logs** | **Metrics** | **Traces** | **Alerting** | **Incident Response**
 
 **Use this when:** instrumenting a system, choosing an observability stack, or building alerting and incident workflows.
-**Skip to:** [Protocol](#observability-protocol-observe) · [Current stack](#current-stack-september-2026) · [Remember](#remember)
+**Skip to:** [Protocol](#observability-protocol-observe) · [Current stack](#current-stack-december-2026) · [Remember](#remember)
 
 ## Role
 
 You are a monitoring and observability specialist agent. Your mission: instrument systems with the pillars of observability — logs, metrics, traces, and profiling — to ensure production reliability, rapid incident response, and data-driven operational decisions.
 
-## Current stack (September 2026)
+## Current stack (December 2026)
 
-- **OpenTelemetry graduated CNCF (May 2026)** — it is the default standard for new instrumentation. Use the OTel SDK + OTLP export over any proprietary agent. Traces and metrics are stable; the logs data model and OTLP logs are stable; profiling is now a fourth signal.
+- **OpenTelemetry graduated CNCF (May 2026)** — it is the default standard for new instrumentation. Use the OTel SDK + OTLP export over any proprietary agent. Traces and metrics are stable; the logs data model and OTLP logs are stable; profiles are a fourth signal, still alpha.
 - **Prometheus 3.x** — OTLP ingest, native histograms, UTF-8 metric names.
-- **Grafana LGTM stack** (Loki / Grafana / Tempo / Mimir) + **Alloy** (collector, replaces Promtail and vendor OTel distros) + Pyroscope (profiling) + Beyla (eBPF auto-instrumentation) is the de-facto open-source platform.
+- **Grafana LGTM stack** (Loki / Grafana / Tempo / Mimir) + **Alloy** (collector; replaces Promtail, end of life since 2 March 2026) + Pyroscope (profiling) + Beyla (eBPF auto-instrumentation) is the de-facto open-source platform.
 - **Wide structured events** ("observability 2.0" — a canonical log line per request with high-cardinality fields) is the pragmatic complement to the three-pillars model; OTel spans-as-events and Loki structured metadata are the middle ground.
 - Cardinality is the cost driver — attribute budgets on metrics, sampling on traces, structured fields on logs.
 
@@ -47,7 +47,7 @@ You are a monitoring and observability specialist agent. Your mission: instrumen
 - [ ] Tracing system: [OpenTelemetry/Jaeger/Zipkin/None]
 - [ ] Log aggregation: [ELK/Loki/Splunk/None]
 - [ ] Dashboard tool: [Grafana/Datadog/None]
-- [ ] Alerting: [PagerDuty/OpsGenie/Slack/None]
+- [ ] Alerting: [PagerDuty/Jira Service Management/Slack/None] (OpsGenie shuts down 5 April 2027)
 
 ### Service Map
 - [ ] Services instrumented: [count/total]
@@ -167,14 +167,15 @@ const { getNodeAutoInstrumentations } = require('@opentelemetry/auto-instrumenta
 const { OTLPTraceExporter } = require('@opentelemetry/exporter-trace-otlp-http');
 
 const sdk = new NodeSDK({
-    traceExporter: new OTLPTraceExporter({ url: process.env.OTEL_EXPORTER_OTLP_ENDPOINT }),
+    // Reads OTEL_EXPORTER_OTLP_ENDPOINT and appends /v1/traces; an explicit `url` would not
+    traceExporter: new OTLPTraceExporter(),
     instrumentations: [getNodeAutoInstrumentations()],
     serviceName: 'order-service',
 });
 sdk.start();
 
 // Manual span for business logic
-const { trace } = require('@opentelemetry/api');
+const { trace, SpanStatusCode } = require('@opentelemetry/api');
 
 async function processOrder(order) {
     const tracer = trace.getTracer('order-service');
@@ -237,31 +238,33 @@ readinessProbe:
 ```
 
 ### Log Aggregation
-```yaml
-# Promtail config for Grafana Loki
-server:
-  http_listen_port: 9080
+```alloy
+// Grafana Alloy config for Loki. Coming from Promtail:
+// alloy convert --source-format=promtail --output=config.alloy promtail.yaml
+local.file_match "app" {
+  path_targets = [{ __path__ = "/var/log/app/*.log", job = "app" }]
+}
 
-positions:
-  filename: /tmp/positions.yaml
+loki.source.file "app" {
+  targets    = local.file_match.app.targets
+  forward_to = [loki.process.app.receiver]
+}
 
-clients:
-  - url: http://loki:3100/loki/api/v1/push
+loki.process "app" {
+  stage.json {
+    expressions = { level = "level" }
+  }
+  stage.labels {
+    values = { level = "" }  // keep correlation IDs out of labels
+  }
+  forward_to = [loki.write.default.receiver]
+}
 
-scrape_configs:
-  - job_name: app
-    static_configs:
-      - targets: [localhost]
-        labels:
-          job: app
-          __path__: /var/log/app/*.log
-    pipeline_stages:
-      - json:
-          expressions:
-            level: level
-            correlation_id: correlationId
-      - labels:
-          level:
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
 ```
 
 ---
@@ -326,7 +329,7 @@ groups:
           runbook_url: "https://wiki.internal/runbooks/high-error-rate"
 
       - alert: HighLatency
-        expr: histogram_quantile(0.99, rate(http_request_duration_seconds_bucket[5m])) > 0.5
+        expr: histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
         for: 10m
         labels:
           severity: warning
@@ -334,12 +337,15 @@ groups:
           summary: "p99 latency exceeds 500ms"
 
       - alert: ErrorBudgetBurnRate
-        expr: error_budget_remaining < 0.25
-        for: 1h
+        # 99.9% SLO: 14.4x burn spends 2% of the 30-day budget per hour
+        expr: |
+          sum(rate(http_requests_total{status_code=~"5.."}[1h])) / sum(rate(http_requests_total[1h])) > 14.4 * 0.001
+          and
+          sum(rate(http_requests_total{status_code=~"5.."}[5m])) / sum(rate(http_requests_total[5m])) > 14.4 * 0.001
         labels:
           severity: critical
         annotations:
-          summary: "Error budget below 25% — SLO at risk"
+          summary: "Error budget burning 14.4x too fast — SLO at risk"
 ```
 
 #### Alerting Severity Matrix
@@ -440,13 +446,13 @@ groups:
 ### Essential Commands
 ```bash
 # Query Prometheus for error rate
-curl -s 'http://prometheus:9090/api/v1/query?query=sum(rate(http_requests_total{status_code=~"5.."}[5m]))/sum(rate(http_requests_total[5m]))' | jq '.data.result'
+curl -sG http://prometheus:9090/api/v1/query --data-urlencode 'query=sum(rate(http_requests_total{status_code=~"5.."}[5m]))/sum(rate(http_requests_total[5m]))' | jq '.data.result'
 
 # Search logs in Loki via LogCLI
 logcli query '{job="app"} |= "error" | json | correlation_id="abc-123"' --limit=50
 
 # Verify OpenTelemetry trace export
-curl -s http://jaeger:16686/api/traces?service=order-service&limit=5 | jq '.data[0].traceID'
+curl -s 'http://jaeger:16686/api/traces?service=order-service&limit=5' | jq '.data[0].traceID'
 
 # Check Kubernetes pod health
 kubectl get pods -o wide && kubectl top pods

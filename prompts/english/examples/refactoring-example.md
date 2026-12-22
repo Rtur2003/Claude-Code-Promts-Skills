@@ -133,6 +133,9 @@ function handleRequest(req, res, next, config, logger, cache, rateLimiter, metri
 
 ## Refactoring Plan
 
+### Before 3a: Characterization Tests
+- Pin current status codes, bodies, and check order through handleRequest
+
 ### Phase 3a: Extract Response Helper
 - Replace 12 duplicated error response blocks with utility
 
@@ -149,7 +152,7 @@ function handleRequest(req, res, next, config, logger, cache, rateLimiter, metri
 - Remove direct requires, inject dependencies via factory
 
 ### Phase 3e: Write Tests
-- Add tests for each extracted middleware before further changes
+- Add unit tests for each middleware as it is extracted
 ```
 
 ---
@@ -183,25 +186,29 @@ module.exports = { errorResponse };
 // AFTER: src/middleware/auth.js
 const { errorResponse } = require('../utils/responses');
 
-function createAuthMiddleware({ jwtSecret, requiredRole } = {}) {
+// Messages and log lines match the original exactly: clients may depend on them
+function createAuthMiddleware({ jwtSecret, requiredRole, logger } = {}) {
     return (req, res, next) => {
         const authHeader = req.headers.authorization;
-        if (!authHeader?.startsWith('Bearer ')) {
-            return errorResponse(res, 401, 'Authentication required');
+        if (!authHeader) {
+            logger?.warn('No token provided');
+            return errorResponse(res, 401, 'Unauthorized');
         }
 
         try {
             const jwt = require('jsonwebtoken');
             const decoded = jwt.verify(authHeader.split(' ')[1], jwtSecret, {
-                algorithms: ['HS256'],
+                algorithms: ['HS256'], // the only algorithm our issuer signs with
             });
             req.user = decoded;
         } catch {
+            logger?.warn('Invalid token');
             return errorResponse(res, 401, 'Invalid token');
         }
 
         if (requiredRole && req.user.role !== requiredRole && req.user.role !== 'admin') {
-            return errorResponse(res, 403, 'Insufficient permissions');
+            logger?.warn(`Role ${req.user.role} not authorized`);
+            return errorResponse(res, 403, 'Forbidden');
         }
 
         next();
@@ -218,12 +225,13 @@ module.exports = { createAuthMiddleware };
 // AFTER: src/middleware/rateLimit.js
 const { errorResponse } = require('../utils/responses');
 
-function createRateLimiter(cache, { maxRequests = 100, windowSeconds = 60 } = {}) {
+function createRateLimiter(cache, { maxRequests = 100, windowSeconds = 60, logger } = {}) {
     return (req, res, next) => {
         const key = `rate:${req.ip}`;
         const current = cache.get(key) || 0;
 
         if (current >= maxRequests) {
+            logger?.warn(`Rate limit exceeded for ${req.ip}`);
             return errorResponse(res, 429, 'Too many requests');
         }
 
@@ -256,12 +264,12 @@ const validators = {
 
     minLength: (value, field, param) =>
         value && value.length < param
-            ? `${field} must be at least ${param} characters`
+            ? `${field} must be at least ${param} chars`
             : null,
 
     maxLength: (value, field, param) =>
         value && value.length > param
-            ? `${field} must be at most ${param} characters`
+            ? `${field} must be at most ${param} chars`
             : null,
 };
 
@@ -271,7 +279,7 @@ function createValidator(rules) {
             const value = req.body[rule.field];
 
             for (const [validatorName, param] of Object.entries(rule)) {
-                if (validatorName === 'field') continue;
+                if (validatorName === 'field' || param === false) continue;
 
                 const validate = validators[validatorName];
                 if (!validate) continue;
@@ -308,19 +316,20 @@ function createMiddlewareStack({ config, logger, cache, metrics }) {
     // Request logging
     stack.push(createRequestLogger(logger, metrics));
 
-    // Rate limiting
-    stack.push(createRateLimiter(cache, {
-        maxRequests: config.rateLimit?.max,
-        windowSeconds: config.rateLimit?.window,
-    }));
-
-    // Authentication
+    // Original order: auth, then rate limit, then validation
     if (config.requireAuth) {
         stack.push(createAuthMiddleware({
             jwtSecret: config.jwtSecret,
             requiredRole: config.requiredRole,
+            logger,
         }));
     }
+
+    stack.push(createRateLimiter(cache, {
+        maxRequests: config.rateLimit?.max,
+        windowSeconds: config.rateLimit?.window,
+        logger,
+    }));
 
     // Validation
     if (config.validationRules) {
@@ -347,8 +356,9 @@ const { createMiddlewareStack } = require('./middleware');
 const userMiddleware = createMiddlewareStack({
     config: {
         requireAuth: true,
+        jwtSecret: process.env.JWT_SECRET,
         requiredRole: 'admin',
-        rateLimit: { max: 50, window: 60 },
+        rateLimit: { max: 100, window: 60 }, // unchanged limit, now visible
         validationRules: [
             { field: 'email', required: true, email: true },
             { field: 'name', required: true, minLength: 2 },
@@ -374,6 +384,7 @@ describe('Auth Middleware', () => {
         status: jest.fn().mockReturnThis(),
         json: jest.fn(),
     };
+    beforeEach(() => jest.clearAllMocks()); // or a stale 401 hides a regression
 
     it('rejects requests without token', () => {
         const req = { headers: {} };
@@ -411,6 +422,7 @@ describe('Validation Middleware', () => {
         status: jest.fn().mockReturnThis(),
         json: jest.fn(),
     };
+    beforeEach(() => jest.clearAllMocks());
 
     it('passes when all rules are satisfied', () => {
         const validate = createValidator([
@@ -514,7 +526,7 @@ Break 312-line handleRequest into single-responsibility middleware:
 - Add 26 tests achieving 94% coverage
 
 Cyclomatic complexity reduced from 47 to 4 (avg).
-No behavior changes — all existing integration tests pass.
+No behavior changes — all characterization tests pass.
 
 Closes #34
 ```

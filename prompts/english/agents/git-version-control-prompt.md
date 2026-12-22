@@ -399,7 +399,7 @@ git cherry-pick abc1234
 # Cherry-pick without committing
 git cherry-pick --no-commit abc1234
 
-# Cherry-pick range of commits
+# Cherry-pick a range (excludes abc1234; use abc1234^..def5678 to include it)
 git cherry-pick abc1234..def5678
 ```
 
@@ -411,7 +411,7 @@ git revert abc1234
 # Revert merge commit
 git revert -m 1 abc1234
 
-# Revert range of commits
+# Revert a range (excludes abc1234 as well)
 git revert abc1234..def5678
 ```
 
@@ -423,7 +423,7 @@ git reflog
 # Recover deleted branch
 git checkout -b recovered-branch abc1234
 
-# Undo rebase/reset
+# Undo rebase/reset (--hard also discards uncommitted changes: stash them first)
 git reflog
 git reset --hard HEAD@{2}
 ```

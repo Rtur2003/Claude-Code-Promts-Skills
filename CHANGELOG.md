@@ -6,14 +6,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-22
+
+The plugin now checks AI-written work instead of only describing how to. It also has a new name, because Claude Code reserves the old one.
+
+### Breaking
+
+- **The plugin is now called `apei`.** `claude plugin validate` rejects names that start with `claude-`, so 2.x failed its own CI step. The marketplace maps the old name to the new one through `renames`. If the old name is still listed after an update, run `/plugin install apei@claude-code-prompts`. Skills are now called as `/apei:<skill>`.
+- `CLAUDE.md` imports `AGENTS.md`. The two had become separate copies of the same text.
+
 ### Added
 
-- **`prompt-audit` skill** — deterministic checks for prompt structure, agent metadata, catalog registration, retired model identifiers, and generic filler language in both Claude and cross-agent skill layouts.
+- **`diff-integrity`**: reads a diff and reports skipped tests, removed or empty assertions, silenced linters, lowered thresholds, and CI steps that can no longer fail. An accepted exception needs a written reason.
+  It was measured on 267 commits it had not been tuned on; the result and its limits are in the skill.
+- **`dependency-check`**: looks names up on npm, PyPI, and crates.io, and reports packages or versions that do not exist, typos of popular names, very new or deprecated packages, and install scripts. A failed lookup counts as unknown, never as clean.
+- **`setup-audit`**: finds hooks that cannot fire, stale commands in `CLAUDE.md`, risky permissions, literal credentials, and estimates what the setup costs in context.
+- **`prove-done`**: finds the project's own checks, runs them without pipes, and prints real exit codes with a fingerprint of the working tree.
+- **`plan-work`** and **`root-cause`**: short workflow skills in which every step names its proof.
+- **`test-first`**: a test-driven workflow with a script that runs the new tests against the old code in a temporary git worktree, and reports tests that pass without the change.
+- **`handoff`**: writes a note for the next session with the repository state from git, and later lists what has changed since.
+- **Review agents**: `diff-reviewer`, `claim-verifier`, and `security-reviewer`.
+- **Proof gate**: an optional hook that sends Claude back once when code changed and no passing check covers it. Off by default.
+- **GitHub Action** (`action.yml`): runs `diff-integrity` and `dependency-check` on any pull request.
+- **Tests** for every script and hook, run on Linux, macOS, and Windows, plus tests that keep the catalogs, versions, and skill copies in agreement.
+- **Live evals with published results**: every skill now has a case in `plugin-evals/` that should load it, and three ordinary requests must load none. `run_routing_eval.py --claude` runs the routing check through a signed-in Claude Code, without an API key.
+- **`evals/run_review_benchmark.py`**: compares a model's review of a large diff with and without the plugin. It found no measurable difference, and `evals/README.md` says so.
+- `SECURITY.md`: hook limits, everything that uses the network, and how to report a problem.
+- `.agents/skills/sync.py`: generates the copies for other agent hosts, which had drifted from their sources.
 
 ### Fixed
 
-- Deterministic conflict-marker scanning now ignores markers inside fenced code blocks, removing the Git version-control example false positive without disabling real conflict checks.
-- The quality gate now runs prompt audits in CI alongside Markdown, links, skills, routing, and plugin validation.
+- **Both safety hooks did nothing without `jq`.** They exited with code 127, which Claude Code treats as a non-blocking error. They now need only bash and awk, and a guard that cannot run blocks the call (`onFailure: "block"`, Claude Code 2.1.295 or later).
+- The command guard missed `rm -r -f /`, `rm --recursive --force ~`, `rm -rf "$HOME"`, `git push origin main --force`, and `git push origin +main`, and it wrongly blocked `rm -rf /tmp/build`, `--force-with-lease`, and commit messages that mention a command. It now parses the command, sees through `sudo`, `bash -c`, and `$(...)`, covers PowerShell, and asks instead of denying when an action is hard to undo but may be intended.
+- The credential guard missed current Anthropic, OpenAI project, fine-grained GitHub, Slack, Stripe, Google, and GitLab keys. It now also allows an edit that removes a key.
+- `deterministic-checks` skipped files with a space in the name, so a key in one was reported as clean. It no longer prints the credential it finds.
+- `prompt-audit .` reported "clean" without reading a file, and reported archived prompts on Windows.
+- `skill-audit` read the "then" in "authentication" as workflow language, could not read multi-line descriptions, and reported "clean" when it found no skill.
+- `changelog-from-commits` needed bash 4, so it failed on macOS. It also left out the first commit of a repository without tags, and reported an unknown ref as an empty range.
+- `doc-link-audit` accepted anchors to comments inside code blocks, and did not know GitHub's numbering of repeated headings.
+- The routing check covered 22 of 48 routes and never compared its cases with the routing table. It now does both.
+- `find-prompt` pointed to a command that does not exist.
+- Prompts, guides, and examples were checked against current documentation: models and prices, retired model IDs, hook behavior, plugin rules, framework versions, and many code samples. Notable sample fixes: SQL injection in a pagination example, a test setup that could truncate the wrong database, access-control gaps in API examples, and hook recipes that relied on a substitution Claude Code does not perform.
+
+### Previously unreleased
+
+- `prompt-audit` skill and its CI job.
+- Conflict markers inside fenced code blocks are no longer reported.
 
 ## [2.2.0] - 2026-09-22
 

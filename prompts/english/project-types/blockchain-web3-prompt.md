@@ -24,9 +24,9 @@ N → NAVIGATE   — Monitor, upgrade, and govern deployed protocols
 | Platform | Language | Notes |
 |----------|----------|-------|
 | **Ethereum L1** | Solidity | Settlement layer; expensive for app traffic |
-| **Arbitrum** | Solidity (+ Rust/C via Stylus) | Highest L2 TVL; Stylus lets you write contracts in Rust/C/C++ alongside the EVM |
+| **Arbitrum** | Solidity (+ Rust/C via Stylus) | Largest L2 with Base by value secured; Stylus lets you write contracts in Rust/C/C++ alongside the EVM |
 | **Optimism** | Solidity | Reach via the Superchain / OP Stack shared standard |
-| **Base** | Solidity | Largest onchain-payments footprint, consumer distribution, no native token |
+| **Base** | Solidity | Consumer distribution via Coinbase; moving from the OP Stack to its own unified codebase (announced February 2026) |
 | **zkSync Era** | Solidity | ZK leader; native account abstraction; ~24h withdrawals |
 | **Scroll** | Solidity | Bytecode-equivalent zkEVM |
 | **Solana** | Rust / Anchor | High-throughput; separate toolchain and account model |
@@ -49,7 +49,7 @@ cd my-project
 # └── foundry.toml   # Configuration (pin the solc version here)
 ```
 
-Pin an exact Solidity version (current stable line is **0.8.36**, still 0.8.x — built-in overflow checks). Use custom errors over revert strings. For upgradeable contracts use ERC-7201 namespaced storage (Solidity 0.8.35+ has the `erc7201` builtin).
+Pin an exact Solidity version. **0.9.0** (December 8, 2026) is the first breaking release since 0.8.0; **0.8.39** ends the 0.8 line. `^0.8.x` pragmas exclude 0.9.0: stay on 0.8.39 until your dependencies and analyzers support 0.9. Use custom errors over revert strings. For upgradeable contracts use ERC-7201 namespaced storage (Solidity 0.8.35+ has the `erc7201` builtin).
 
 ## Phase 2: HARDEN — Smart Contract Security
 
@@ -87,6 +87,13 @@ import "@openzeppelin/contracts/access/AccessControl.sol";
 
 contract Marketplace is AccessControl {
     bytes32 public constant ADMIN_ROLE = keccak256("ADMIN_ROLE");
+    uint public price;
+    event PriceUpdated(uint newPrice, address indexed admin);
+    
+    constructor() { // without these grants nobody can call setPrice
+        _grantRole(DEFAULT_ADMIN_ROLE, msg.sender);
+        _grantRole(ADMIN_ROLE, msg.sender);
+    }
     
     function setPrice(uint newPrice) external onlyRole(ADMIN_ROLE) {
         price = newPrice;
@@ -107,7 +114,7 @@ contract Marketplace is AccessControl {
 - [ ] Emergency pause mechanism
 - [ ] Event emission for all state changes
 - [ ] Gas limits on loops
-- [ ] Tested with Slither, Mythril, or Aderyn
+- [ ] Slither clean in CI; invariants fuzzed with Foundry or Echidna (Aderyn is retired)
 
 ## Phase 3: ARCHITECT — dApp Design
 
@@ -143,8 +150,8 @@ contract Marketplace is AccessControl {
 ```solidity
 // Gas optimization techniques
 contract GasOptimized {
-    // Use uint256 instead of smaller uints (EVM operates on 256-bit words)
-    uint256 public counter;
+    // Use uint256 unless packing (EVM operates on 256-bit words)
+    mapping(address => uint256) public balances;
     
     // Pack storage variables (same slot = cheaper)
     struct PackedUser {
@@ -160,12 +167,13 @@ contract GasOptimized {
     // Cache storage reads in memory
     function transfer(address to, uint256 amount) external {
         uint256 senderBalance = balances[msg.sender]; // One SLOAD
-        require(senderBalance >= amount, "Insufficient");
+        if (senderBalance < amount) revert InsufficientBalance(senderBalance, amount);
         
         unchecked {
             balances[msg.sender] = senderBalance - amount;
         }
         balances[to] += amount;
+        emit Transfer(msg.sender, to, amount);
     }
     
     // Use events instead of storage for historical data
@@ -193,6 +201,7 @@ contract MarketplaceTest is Test {
         marketplace = new Marketplace();
         vm.deal(alice, 100 ether);
         vm.deal(bob, 100 ether);
+        targetContract(address(marketplace)); // invariant fuzz target
     }
     
     function testListItem() public {
@@ -230,11 +239,9 @@ contract MarketplaceTest is Test {
         assertEq(marketplace.getItemPrice(0), price);
     }
     
-    // Invariant testing
-    function invariant_totalSupplyMatchesBalances() public {
-        uint256 totalBalances;
-        // Sum all balances and compare to total supply
-        assertEq(token.totalSupply(), totalBalances);
+    // Invariant testing: must hold after any random call sequence
+    function invariant_escrowIsBacked() public view {
+        assertGe(address(marketplace).balance, marketplace.totalEscrow());
     }
 }
 ```
@@ -247,9 +254,7 @@ import "../src/Marketplace.sol";
 
 contract DeployScript is Script {
     function run() external {
-        uint256 deployerPrivateKey = vm.envUint("PRIVATE_KEY");
-        
-        vm.startBroadcast(deployerPrivateKey);
+        vm.startBroadcast(); // signer comes from --account
         
         Marketplace marketplace = new Marketplace();
         
@@ -262,9 +267,13 @@ contract DeployScript is Script {
 ```
 
 ```bash
+# Store the key encrypted, never in .env
+cast wallet import deployer --interactive
+
 # Deploy to testnet
 forge script script/Deploy.s.sol:DeployScript \
   --rpc-url $SEPOLIA_RPC_URL \
+  --account deployer \
   --broadcast \
   --verify \
   --etherscan-api-key $ETHERSCAN_API_KEY
@@ -280,16 +289,17 @@ forge verify-contract <address> src/Marketplace.sol:Marketplace \
 ### Monitoring & Alerting
 ```typescript
 // Monitor on-chain events
-import { createPublicClient, http, parseAbiItem } from 'viem';
+import { createPublicClient, formatEther, parseEther, webSocket } from 'viem';
 import { mainnet } from 'viem/chains';
 
-const client = createPublicClient({ chain: mainnet, transport: http() });
+const client = createPublicClient({ chain: mainnet, transport: webSocket(process.env.WS_RPC_URL) });
 
 // Watch for contract events
 const unwatch = client.watchContractEvent({
   address: CONTRACT_ADDRESS,
   abi: contractABI,
   eventName: 'Transfer',
+  strict: true, // only logs that decode fully, so args are defined
   onLogs: (logs) => {
     for (const log of logs) {
       console.log(`Transfer: ${log.args.from} → ${log.args.to}: ${log.args.value}`);

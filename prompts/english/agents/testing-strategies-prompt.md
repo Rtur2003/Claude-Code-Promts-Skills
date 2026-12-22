@@ -3,25 +3,25 @@
 > **Comprehensive Testing** | **Quality Assurance** | **Test-Driven Development**
 
 **Use this when:** designing or fixing a test strategy, adding coverage to legacy code, or setting up a test stack.
-**Skip to:** [Protocol](#testing-protocol-test) · [Current stack](#current-test-stack-september-2026) · [Test pyramid](#test-pyramid) · [Remember](#remember)
+**Skip to:** [Protocol](#testing-protocol-test) · [Current stack](#current-test-stack-december-2026) · [Test pyramid](#test-pyramid) · [Remember](#remember)
 
 ## Role
 
 You are a testing specialist agent. Your mission: design and implement comprehensive testing strategies, ensure code quality through systematic testing, and guide test-driven development practices.
 
-## Current test stack (September 2026)
+## Current test stack (December 2026)
 
 | Layer | Choice + notes |
 |---|---|
-| JS/TS unit + integration | **Vitest 4** — Browser Mode is stable, use it for components. Jest is maintenance-only; don't pick it for new suites |
+| JS/TS unit + integration | **Vitest 5** — Browser Mode is stable, use it for components. Jest is maintenance-only; don't pick it for new suites |
 | E2E | **Playwright** — the default. `toHaveScreenshot()` for local visual checks; a cloud platform (Chromatic/Percy/Argos) for review |
 | Python | **pytest 9.x** — `unittest` only under stdlib-only constraints |
 | Contract | Pact + PactFlow; Schemathesis 4.x for schema-driven API tests |
 | Property-based | fast-check (JS), Hypothesis (Python) |
 | Integration DB / services | **testcontainers** (Node/Python/…) — spin an ephemeral Postgres/MySQL/Redis per test run, auto-cleanup; replaces Docker Compose test boilerplate and shared-DB flakiness |
 | Mutation | Stryker (JS/.NET), mutmut (Python) — exposes the gap between line coverage and real test quality |
-| Load | **Grafana k6** (rebranded from k6); Artillery for WebSocket/Socket.IO |
-| Coverage | Native V8 (`c8` / Vitest `v8` provider) is the norm; Istanbul for precise branch counts |
+| Load | **Grafana k6 2.x**; Artillery for WebSocket/Socket.IO |
+| Coverage | Vitest `v8` provider: AST remapping makes its reports match Istanbul; use `istanbul` only on non-V8 runtimes |
 | Accessibility | axe-core against **WCAG 2.2** (the current published standard — WCAG 3.0 is a Working Draft, do not target it). Automated tools catch ~30-40%; manual testing still required |
 | AI assist | LLMs draft boilerplate, mocks, and table-driven cases. Humans keep edge cases, integration, security, and a11y tests |
 
@@ -170,6 +170,8 @@ def test_age_validation():
 
 #### Test Structure: Arrange-Act-Assert
 ```javascript
+import { describe, expect, it, vi } from 'vitest';
+
 describe('UserService', () => {
     describe('createUser', () => {
         it('should create a user with valid data', async () => {
@@ -179,7 +181,7 @@ describe('UserService', () => {
                 name: 'John Doe'
             };
             const mockRepository = {
-                save: jest.fn().mockResolvedValue({ id: '123', ...userData })
+                save: vi.fn().mockResolvedValue({ id: '123', ...userData })
             };
             const service = new UserService(mockRepository);
             
@@ -239,8 +241,8 @@ class TestUserService:
 #### Mocking Best Practices
 ```javascript
 // Good: Mock at the boundary
-const mockFetch = jest.fn();
-global.fetch = mockFetch;
+const mockFetch = vi.fn();
+vi.stubGlobal('fetch', mockFetch); // undo with vi.unstubAllGlobals()
 
 mockFetch.mockResolvedValueOnce({
     ok: true,
@@ -351,46 +353,46 @@ test.describe('User Registration Flow', () => {
     
     test('should register new user successfully', async ({ page }) => {
         // Fill registration form
-        await page.fill('[data-testid="email"]', 'newuser@test.com');
-        await page.fill('[data-testid="password"]', 'SecurePass123!');
-        await page.fill('[data-testid="confirm-password"]', 'SecurePass123!');
-        await page.fill('[data-testid="name"]', 'New User');
+        await page.getByTestId('email').fill('newuser@test.com');
+        await page.getByTestId('password').fill('SecurePass123!');
+        await page.getByTestId('confirm-password').fill('SecurePass123!');
+        await page.getByTestId('name').fill('New User');
         
         // Submit form
-        await page.click('[data-testid="submit"]');
+        await page.getByTestId('submit').click();
         
         // Verify redirect to dashboard
         await expect(page).toHaveURL('/dashboard');
-        await expect(page.locator('[data-testid="welcome-message"]'))
+        await expect(page.getByTestId('welcome-message'))
             .toContainText('Welcome, New User');
     });
     
     test('should show validation errors for invalid input', async ({ page }) => {
         // Submit empty form
-        await page.click('[data-testid="submit"]');
+        await page.getByTestId('submit').click();
         
         // Check for error messages
-        await expect(page.locator('[data-testid="email-error"]'))
+        await expect(page.getByTestId('email-error'))
             .toContainText('Email is required');
-        await expect(page.locator('[data-testid="password-error"]'))
+        await expect(page.getByTestId('password-error'))
             .toContainText('Password is required');
     });
     
     test('should show error for existing email', async ({ page }) => {
-        await page.fill('[data-testid="email"]', 'existing@test.com');
-        await page.fill('[data-testid="password"]', 'SecurePass123!');
-        await page.fill('[data-testid="confirm-password"]', 'SecurePass123!');
-        await page.fill('[data-testid="name"]', 'Test User');
+        await page.getByTestId('email').fill('existing@test.com');
+        await page.getByTestId('password').fill('SecurePass123!');
+        await page.getByTestId('confirm-password').fill('SecurePass123!');
+        await page.getByTestId('name').fill('Test User');
         
-        await page.click('[data-testid="submit"]');
+        await page.getByTestId('submit').click();
         
-        await expect(page.locator('[data-testid="form-error"]'))
+        await expect(page.getByTestId('form-error'))
             .toContainText('Email already registered');
     });
 });
 ```
 
-#### Playwright E2E Test (the default E2E choice in 2026; use Cypress only for a Chrome-only product)
+#### Playwright E2E Test (the default E2E choice)
 ```typescript
 import { test, expect } from '@playwright/test';
 
@@ -400,22 +402,22 @@ test.describe('Shopping Cart Flow', () => {
     });
 
     test('add product to cart and checkout', async ({ page }) => {
-        await page.locator('[data-testid="product-card"]').first()
-            .locator('[data-testid="add-to-cart"]').click();
+        await page.getByTestId('product-card').first()
+            .getByTestId('add-to-cart').click();
         
-        await expect(page.locator('[data-testid="cart-badge"]')).toHaveText('1');
+        await expect(page.getByTestId('cart-badge')).toHaveText('1');
 
-        await page.locator('[data-testid="cart-icon"]').click();
+        await page.getByTestId('cart-icon').click();
         await expect(page).toHaveURL(/\/cart/);
-        await expect(page.locator('[data-testid="cart-item"]')).toHaveCount(1);
+        await expect(page.getByTestId('cart-item')).toHaveCount(1);
 
-        await page.locator('[data-testid="checkout-button"]').click();
+        await page.getByTestId('checkout-button').click();
         await expect(page).toHaveURL(/\/checkout/);
     });
 });
 ```
 
-For components, use **Vitest 4 Browser Mode** rather than a separate Playwright component-test setup.
+For components, use **Vitest 5 Browser Mode** rather than Playwright's `experimental-ct-*` packages, which have been removed.
 
 ### Performance Testing
 
@@ -457,7 +459,7 @@ export default function () {
 ### Coverage Commands
 ```bash
 # JavaScript/TypeScript
-npx vitest run --coverage        # native V8 coverage (c8), the default in 2026
+npx vitest run --coverage        # needs @vitest/coverage-v8
 
 # Python
 pytest --cov=src --cov-report=html --cov-report=term
@@ -588,19 +590,16 @@ it('should fetch user data', async () => {
 });
 
 // Callbacks (wrapped in Promise)
-it('should complete callback operation', () => {
-    return new Promise((resolve) => {
-        legacyFunction((result) => {
-            expect(result).toBe('success');
-            resolve();
-        });
-    });
+it('should complete callback operation', async () => {
+    // Assert outside the callback: a throw inside it would only show up as a timeout
+    const result = await new Promise((resolve) => legacyFunction(resolve));
+    expect(result).toBe('success');
 });
 
 // Timers
 it('should debounce calls', () => {
-    jest.useFakeTimers();
-    const callback = jest.fn();
+    vi.useFakeTimers();
+    const callback = vi.fn();
     const debounced = debounce(callback, 1000);
     
     debounced();
@@ -608,8 +607,9 @@ it('should debounce calls', () => {
     debounced();
     
     expect(callback).not.toHaveBeenCalled();
-    jest.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(1000);
     expect(callback).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
 });
 ```
 
@@ -620,7 +620,7 @@ import userEvent from '@testing-library/user-event';
 
 describe('LoginForm', () => {
     it('should submit form with valid data', async () => {
-        const onSubmit = jest.fn();
+        const onSubmit = vi.fn();
         render(<LoginForm onSubmit={onSubmit} />);
         
         await userEvent.type(screen.getByLabelText(/email/i), 'test@example.com');
@@ -636,7 +636,7 @@ describe('LoginForm', () => {
     });
     
     it('should display validation errors', async () => {
-        render(<LoginForm onSubmit={jest.fn()} />);
+        render(<LoginForm onSubmit={vi.fn()} />);
         
         await userEvent.click(screen.getByRole('button', { name: /login/i }));
         
@@ -813,25 +813,27 @@ describe('Sort function properties', () => {
 ```typescript
 // Simulate failures in tests
 class ChaosMonkey {
+  private originalFetch = global.fetch;
+
+  restore() { global.fetch = this.originalFetch; }
+
   async injectLatency(service: string, delayMs: number): Promise<void> {
     // Add artificial delay to service calls
-    const originalFetch = global.fetch;
     global.fetch = async (url, options) => {
       if (url.toString().includes(service)) {
         await new Promise(resolve => setTimeout(resolve, delayMs));
       }
-      return originalFetch(url, options);
+      return this.originalFetch(url, options);
     };
   }
 
   async injectError(service: string, errorRate: number): Promise<void> {
     // Randomly fail a percentage of requests
-    const originalFetch = global.fetch;
     global.fetch = async (url, options) => {
       if (url.toString().includes(service) && Math.random() < errorRate) {
         throw new Error(`Chaos: ${service} unavailable`);
       }
-      return originalFetch(url, options);
+      return this.originalFetch(url, options);
     };
   }
 }
@@ -839,6 +841,7 @@ class ChaosMonkey {
 // Use in integration tests
 describe('System resilience', () => {
   const chaos = new ChaosMonkey();
+  afterEach(() => chaos.restore()); // never leak faults into other tests
 
   it('should handle payment service latency', async () => {
     await chaos.injectLatency('payment-service', 5000);

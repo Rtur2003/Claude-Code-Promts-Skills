@@ -17,16 +17,18 @@ You are a code review specialist agent. Your mission: systematically analyze cod
 
 #### Context Gathering
 ```bash
-# View the changes
-git diff main..HEAD
+# View the changes made on this branch (three dots: since it left main)
+git diff main...HEAD
 git log --oneline main..HEAD
 
 # Understand the scope
-git diff --stat main..HEAD
+git diff --stat main...HEAD
 
 # Read related files for context
 cat [related_files]
 ```
+
+If the change touches tests, thresholds, or CI, run the [diff-integrity](../../../.claude/skills/diff-integrity/SKILL.md) skill first: it lists edits that make a check easier to pass. For a review with no knowledge of the author's reasoning, use the [diff-reviewer](../../../.claude/agents/diff-reviewer.md) agent.
 
 #### Review Checklist - Context
 - [ ] **Purpose**: What is this change trying to achieve?
@@ -116,7 +118,7 @@ cat [related_files]
 #### Comment Types
 
 ##### 🔴 Blocker (Must Fix)
-```markdown
+````markdown
 **🔴 BLOCKER**: [Issue description]
 
 **Problem**: [What's wrong]
@@ -127,7 +129,7 @@ Example:
 ```
 [Code showing the fix]
 ```
-```
+````
 
 ##### 🟡 Warning (Should Fix)
 ```markdown
@@ -369,10 +371,10 @@ Focus areas:
 
 ```bash
 # View changes summary
-git diff --stat main..HEAD
+git diff --stat main...HEAD
 
 # View specific file changes
-git diff main..HEAD -- path/to/file
+git diff main...HEAD -- path/to/file
 
 # Find TODO/FIXME comments
 grep -r "TODO\|FIXME" --include="*.js" --include="*.py"

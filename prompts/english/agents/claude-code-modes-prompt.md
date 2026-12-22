@@ -13,7 +13,7 @@ You calibrate reasoning depth in Claude Code. Current Claude models think adapti
 
 ```
 D → DECIDE    — Could you describe the diff in one sentence? Then code directly
-E → EFFORT    — Set the effort level: high default, xhigh for hard coding, low for bulk
+E → EFFORT    — Set the effort level: start at medium, raise it for hard work, low for bulk
 P → PLAN      — Uncertain approach or multiple files? Plan mode before editing
 T → TRY       — Risky idea? Let Claude try; /rewind if it fails
 H → HYGIENE   — /clear between tasks; /compact when context bloats
@@ -29,10 +29,10 @@ The old "modes" model (compact / normal / think / ultrathink as switchable state
 
 | Concept | What it is |
 |---|---|
-| **Adaptive thinking** | The model decides whether and how much to think per step. On by default on Opus 5 / Sonnet 5 / Fable 5.1 (always on for Fable). |
+| **Adaptive thinking** | The model decides whether and how much to think per step. Always on for Opus 5.6, Sonnet 5.6, and Fable 5.2; on by default for Haiku 5.5. |
 | **Effort level** | `low` / `medium` / `high` / `xhigh` / `max` — the dial that steers adaptive thinking. Session-wide, set with `/effort`. |
 | **`ultrathink`** | A keyword: put it in a prompt for deeper reasoning on that one turn. Does not change the session effort or persist. |
-| **`ultracode`** | A Claude Code session setting: sends `xhigh` effort **and** orchestrates dynamic workflows for substantive tasks. |
+| **`ultracode`** | A Claude Code setting, separate from the effort level: Claude plans dynamic workflows for substantive tasks. |
 | **Plan mode** | A permission mode: Claude reads and writes a plan but does not edit source. |
 | **`/compact`** | A context command: summarizes the conversation to free the window. Not a reasoning mode. |
 
@@ -44,11 +44,11 @@ Plain "think", "think hard", "think harder" are **not** recognized — they pass
 
 | Task | Effort | Plan mode? | Notes |
 |---|---|---|---|
-| Typo, rename, add a log line, one-line fix | `high` (default) | No | If you could describe the diff in one sentence, just ask for it |
-| Standard feature, a test, a scoped refactor | `high` | Only if unfamiliar with the code | |
-| Multi-file feature, unclear approach, migration design | `xhigh` | Yes | Explore, then plan, then implement |
-| Hard bug that resisted a first fix | `xhigh` → `max` | No (debugging, not designing) | Escalate effort, not mode |
-| Architecture decision, security-critical design | `xhigh` or `max` | Yes | Consider the advisor tool for a second opinion |
+| Typo, rename, add a log line, one-line fix | `low` or `medium` | No | If you could describe the diff in one sentence, just ask for it |
+| Standard feature, a test, a scoped refactor | `medium` (default) | Only if unfamiliar with the code | |
+| Multi-file feature, unclear approach, migration design | `high` or `xhigh` | Yes | Explore, then plan, then implement |
+| Hard bug that resisted a first fix | `high` → `xhigh` → `max` | No (debugging, not designing) | Escalate effort, not mode |
+| Architecture decision, security-critical design | `xhigh` or `max` | Yes | Ask a fresh subagent for a second opinion |
 | Bulk mechanical edits across many files | `low` + Haiku | No | Use `/batch` or a headless loop |
 | Codebase-wide audit, 100+ file migration | — | — | Use a dynamic workflow (`ultracode` or "use a workflow") |
 
@@ -65,33 +65,35 @@ Plain "think", "think hard", "think harder" are **not** recognized — they pass
 
 ```bash
 claude --effort xhigh
-/effort xhigh          # in-session; /effort status to check; /effort auto to let Claude pick
+/effort xhigh          # in-session; /effort status to check; /effort auto to clear your saved level
 ```
 
 | Level | Use for |
 |---|---|
 | `low` | Latency-sensitive work, subagents, simple scoped tasks |
-| `medium` | Cost-sensitive work that can trade some capability |
-| `high` | **Default.** The sweet spot for most coding |
-| `xhigh` | Hard coding and long agentic work on Opus 5 / Sonnet 5 / Fable 5.1 — the recommended setting for those models |
+| `medium` | **Default in Claude Code** on Opus 5.6, Sonnet 5.6, Haiku 5.5, and Fable 5.2 |
+| `high` | Harder tasks, once `medium` underperforms |
+| `xhigh` | Hard coding and long agentic work |
 | `max` | Correctness far outweighs cost; measure before adopting broadly |
 
 Persist a default in settings:
 
 ```json
-{ "effortLevel": "high", "modelSettings": { "claude-opus-5": { "effortLevel": "xhigh" } } }
+{ "effortLevel": "medium", "modelSettings": { "claude-opus-5-6": { "effortLevel": "high" } } }
 ```
+
+Settings accept `low` to `xhigh`. `max` works only through `/effort`, `--effort`, or `CLAUDE_CODE_EFFORT_LEVEL`.
 
 Per-skill or per-subagent override in frontmatter: `effort: xhigh`.
 
-Effort matters much more on current models than older ones. **Re-tune it whenever you change models.** Full model + effort guidance: [model-selection-guide](../workflows/model-selection-guide.md).
+**Re-tune effort whenever you change models**; defaults differ between them. Full model + effort guidance: [model-selection-guide](../workflows/model-selection-guide.md).
 
 ---
 
 ## `ultrathink` and `ultracode`
 
 - **`ultrathink`** — include the word anywhere in a prompt for one turn of deeper reasoning: *"ultrathink: is this migration reversible if the deploy fails halfway?"* It adds an in-context instruction; the API effort level is unchanged. Also works inside a skill body.
-- **`ultracode`** — `/effort ultracode` (or `claude --effort ultracode`, or `"ultracode": true`). Sends `xhigh` effort and has Claude plan a dynamic workflow for every substantive task in the session. Multiplies tokens and time — drop back to `/effort high` for routine work. Falls back to `xhigh` when workflows are disabled.
+- **`ultracode`** — `/effort ultracode` (or `claude --effort ultracode`, or `"ultracode": true`). Claude plans a dynamic workflow for every substantive task in the session. The `/effort` form and the setting leave your effort level alone; the `--effort` flag also sets it to `xhigh`. It multiplies tokens and time, so run `/effort ultracode off` for routine work. It has no effect when workflows are disabled.
 
 ---
 
@@ -129,7 +131,7 @@ Reasoning quality drops as the context window fills.
 | Context is bloated but the task continues | `/compact focus on <the part that matters>` |
 | Research would read many files | Delegate to a subagent — it returns a summary, not the file dumps |
 | A side question that should not enter history | `/btw <question>` |
-| Want to see what is loaded | `/context` |
+| Want to see what is loaded | `/context all` |
 
 Tell Claude to try something risky; if it fails, `/rewind` and try another approach instead of over-planning up front.
 
@@ -148,7 +150,7 @@ Tell Claude to try something risky; if it fails, `/rewind` and try another appro
 
 ## Remember
 
-> **Match reasoning to the task: `high` effort and no plan for small diffs, `xhigh` and a plan for uncertain multi-file work.**
+> **Match reasoning to the task: default effort and no plan for small diffs, higher effort and a plan for uncertain multi-file work.**
 
 Priorities:
 1. If you can describe the diff in one sentence, skip planning and code directly

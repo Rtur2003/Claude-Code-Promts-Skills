@@ -1,0 +1,33 @@
+name: AI diff integrity
+description: Fail a pull request that skips tests, removes assertions, lowers thresholds, or adds packages that do not exist.
+author: Rtur2003
+branding:
+  icon: check-square
+  color: green
+
+inputs:
+  base:
+    description: Git ref to compare with. Defaults to the pull request's base branch.
+    default: ""
+  strict:
+    description: Set to "true" to fail on MEDIUM findings as well.
+    default: "false"
+  exclude:
+    description: Regular expression of paths to ignore, such as test fixtures.
+    default: ""
+  dependencies:
+    description: Set to "false" to skip the package registry lookups.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        BASE_REF: ${{ github.base_ref }}
+        STRICT: ${{ inputs.strict }}
+        EXCLUDE: ${{ inputs.exclude }}
+        DEPENDENCIES: ${{ inputs.dependencies }}
+        ACTION_ROOT: ${{ github.action_path }}
+      run: bash "$ACTION_ROOT/.claude/skills/diff-integrity/scripts/ci.sh"

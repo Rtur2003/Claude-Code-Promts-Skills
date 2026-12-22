@@ -199,6 +199,7 @@ module.exports = User;
 const jwt = require('jsonwebtoken');
 
 const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET; // separate, so a refresh token never passes as an access token
 const JWT_EXPIRES_IN = '1h';
 const REFRESH_EXPIRES_IN = '7d';
 
@@ -211,7 +212,7 @@ const generateTokens = (user) => {
     
     const refreshToken = jwt.sign(
         { userId: user.id, type: 'refresh' },
-        JWT_SECRET,
+        JWT_REFRESH_SECRET,
         { expiresIn: REFRESH_EXPIRES_IN }
     );
     
@@ -219,7 +220,7 @@ const generateTokens = (user) => {
 };
 
 const verifyToken = (token) => {
-    return jwt.verify(token, JWT_SECRET);
+    return jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
 };
 
 module.exports = { generateTokens, verifyToken };
@@ -321,6 +322,9 @@ const getUsers = async (req, res, next) => {
 
 const getUser = async (req, res, next) => {
     try {
+        if (req.user.userId !== req.params.id && req.user.role !== 'admin') {
+            throw new AppError('Not authorized', 403);
+        }
         const user = await User.findByPk(req.params.id);
         if (!user) {
             throw new AppError('User not found', 404);
@@ -346,7 +350,8 @@ const updateUser = async (req, res, next) => {
             throw new AppError('Not authorized', 403);
         }
         
-        await user.update(req.body);
+        // Allow-list fields: passing req.body would let a user set role: 'admin'
+        await user.update({ name: req.body.name });
         res.json({
             success: true,
             data: user
@@ -399,9 +404,9 @@ router.post('/login', loginValidation, validate, userController.login);
 // Protected routes
 router.use(authenticate);
 
-router.get('/', userController.getUsers);
+router.get('/', authorize('admin'), userController.getUsers);
 router.get('/:id', param('id').isUUID(), validate, userController.getUser);
-router.put('/:id', param('id').isUUID(), validate, userController.updateUser);
+router.put('/:id', param('id').isUUID(), body('name').trim().isLength({ min: 2, max: 100 }), validate, userController.updateUser);
 router.delete('/:id', authorize('admin'), param('id').isUUID(), validate, userController.deleteUser);
 
 module.exports = router;
@@ -423,7 +428,7 @@ npm test -- --coverage
 ```
 ✓ POST /api/users/register - creates user (85ms)
 ✓ POST /api/users/login - returns tokens (45ms)
-✓ GET /api/users - returns all users (32ms)
+✓ GET /api/users - returns all users (admin only) (32ms)
 ✓ GET /api/users/:id - returns user (28ms)
 ✓ PUT /api/users/:id - updates user (52ms)
 ✓ DELETE /api/users/:id - deletes user (admin only) (38ms)

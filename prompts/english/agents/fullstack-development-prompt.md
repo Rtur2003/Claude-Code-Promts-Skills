@@ -29,12 +29,12 @@ Execute the remaining sections in order: select the architecture, scaffold the r
 ```
 Question 1: What's the primary content type?
 ├── Static/Content-heavy → Astro 7 (or Next.js with static)
-├── Interactive SPA → Next.js 16, Nuxt 4, SvelteKit 2, React Router v7
+├── Interactive SPA → Next.js 16, Nuxt 4, SvelteKit 3, React Router v8
 ├── Real-time/Collaborative → framework + WebSocket/SSE, or Durable Objects on Workers
 └── Mobile + Web → React Native (Expo) or KMP + shared packages
 
 Question 2: What's the team's primary language?
-├── TypeScript → Next.js, Nuxt, SvelteKit, React Router v7
+├── TypeScript → Next.js, Nuxt, SvelteKit, React Router v8
 ├── Python → FastAPI + React/Vue frontend
 ├── Go → Go backend + React/Vue frontend
 └── Rust → Axum + any frontend
@@ -49,57 +49,57 @@ Question 3: How important is SEO?
 
 ## The Modern Full-Stack Stack
 
-Baselines are September 2026. Verify current versions before pinning.
+Baselines are December 2026. Verify current versions before pinning.
 
 ### Recommended: Next.js Full-Stack
 
 ```
-Frontend: Next.js 16 (App Router, Turbopack default) + React 19.2
+Frontend: Next.js 16 (App Router, Turbopack default) + React 19.3
 Styling:  Tailwind v4 + shadcn/ui
 State:    Zustand (client) + TanStack Query v5 (server)
 Auth:     Better Auth, or Clerk for hosted
 API:      Server Actions + Route Handlers; tRPC v11 for a typed client layer
-ORM:      Drizzle ORM (or Prisma 7 - Rust-free query compiler)
+ORM:      Drizzle ORM (or Prisma: pin prisma@7, npm `latest` is an 8.0 RC)
 Database: PostgreSQL 18 (Neon/Supabase) or SQLite (Turso / Cloudflare D1)
 Cache:    Valkey (not Redis) for new deployments
-Validate: Zod (shared between client and server)
-Testing:  Vitest 4 + Playwright
+Validate: Zod 4 (shared between client and server)
+Testing:  Vitest 5 + Playwright
 Deploy:   Vercel (Fluid compute) / Cloudflare Workers / Railway / Fly.io
-Runtime:  Node.js 24 LTS
+Runtime:  Node.js 26 LTS
 ```
 
 ### Recommended: Nuxt Full-Stack
 
 ```
-Frontend: Nuxt 4 + Vue 3.6 (Composition API)
+Frontend: Nuxt 4 + Vue 3.5 (Composition API)
 Styling:  Tailwind v4 + Nuxt UI
 State:    Pinia + built-in composables
 Auth:     Nuxt Auth Utils
 ORM:      Drizzle ORM + Nitro server
 Database: PostgreSQL 18 or SQLite (Turso)
 Validate: Zod or Valibot
-Testing:  Vitest 4 + Playwright
+Testing:  Vitest 5 + Playwright
 Deploy:   Cloudflare Workers / Vercel / Netlify
 ```
 
 ### Recommended: SvelteKit Full-Stack
 
 ```
-Frontend: SvelteKit 2 + Svelte 5 (runes)
-Styling:  Tailwind v4 + Skeleton or Melt UI
+Frontend: SvelteKit 3 + Svelte 5 (runes)
+Styling:  Tailwind v4 + Skeleton or Bits UI
 State:    $state / $derived (runes)
 Auth:     Better Auth or custom sessions
 ORM:      Drizzle ORM
 Database: PostgreSQL 18 or SQLite
 Validate: Zod + Superforms
-Testing:  Vitest 4 + Playwright
+Testing:  Vitest 5 + Playwright
 Deploy:   Cloudflare Workers / Vercel / Netlify
 ```
 
 ### Edge-first
 
 ```
-Framework: Hono v4 (API) + a static/SSR frontend
+Framework: Hono v5 (API) + a static/SSR frontend
 Runtime:   Cloudflare Workers (Static Assets + SSR in one deploy)
 Data:      D1 (SQLite) / R2 (objects) / KV / Queues / Durable Objects - all GA
 Config:    wrangler.jsonc
@@ -117,12 +117,12 @@ Typed RPC: Hono RPC (no codegen)
 npx create-next-app@latest my-app --typescript --tailwind --eslint --app --src-dir
 
 # Add essential dependencies
-npm install drizzle-orm postgres zod zustand @tanstack/react-query
+npm install better-auth drizzle-orm postgres zod zustand @tanstack/react-query
 npm install -D drizzle-kit @types/node vitest @playwright/test
 
 # Add shadcn/ui
 npx shadcn@latest init
-npx shadcn@latest add button input card dialog form table
+npx shadcn@latest add button input card dialog field table
 ```
 
 ### Project Structure
@@ -139,7 +139,7 @@ src/
 │   │   └── settings/page.tsx
 │   ├── api/                    # API routes
 │   │   ├── users/route.ts
-│   │   └── auth/[...nextauth]/route.ts
+│   │   └── auth/[...all]/route.ts  # Better Auth handler
 │   ├── layout.tsx              # Root layout
 │   ├── page.tsx                # Landing page
 │   └── globals.css
@@ -180,30 +180,37 @@ src/
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { headers } from 'next/headers';
 import { z } from 'zod';
 import { db } from '@/db';
 import { users } from '@/db/schema';
+import { auth } from '@/lib/auth';
 
 const createUserSchema = z.object({
   name: z.string().min(2).max(100),
-  email: z.string().email(),
+  email: z.email(),
   role: z.enum(['user', 'admin']).default('user'),
 });
 
 export async function createUser(formData: FormData) {
+  // Server actions are public endpoints
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (session?.user.role !== 'admin') return { error: { _form: ['Forbidden'] } };
+
   const raw = Object.fromEntries(formData);
   const parsed = createUserSchema.safeParse(raw);
 
   if (!parsed.success) {
-    return { error: parsed.error.flatten().fieldErrors };
+    return { error: z.flattenError(parsed.error).fieldErrors };
   }
 
   try {
-    const [user] = await db.insert(users).values(parsed.data).returning();
+    const [user] = await db.insert(users).values(parsed.data).returning({ id: users.id });
     revalidatePath('/dashboard/users');
     return { data: user };
   } catch (error) {
-    if (error.code === '23505') { // PostgreSQL unique constraint violation
+    // Drizzle wraps driver errors; 23505 = PostgreSQL unique violation
+    if ((error as { cause?: { code?: string } }).cause?.code === '23505') {
       return { error: { email: ['Email already exists'] } };
     }
     return { error: { _form: ['Failed to create user'] } };
@@ -216,12 +223,18 @@ export async function createUser(formData: FormData) {
 ```typescript
 // features/users/queries/use-users.ts
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { User, CreateUserInput } from '../types';
+import type { CreateUserInput } from '../schema';
+
+// fetch resolves on 4xx/5xx: throw instead
+async function json(r: Response) {
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
 
 export function useUsers(page = 1) {
   return useQuery({
     queryKey: ['users', page],
-    queryFn: () => fetch(`/api/users?page=${page}`).then(r => r.json()),
+    queryFn: () => fetch(`/api/users?page=${page}`).then(json),
   });
 }
 
@@ -234,7 +247,7 @@ export function useCreateUser() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
-      }).then(r => r.json()),
+      }).then(json),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
     },
@@ -253,7 +266,7 @@ export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   name: varchar('name', { length: 255 }).notNull(),
   email: varchar('email', { length: 255 }).unique().notNull(),
-  passwordHash: text('password_hash').notNull(),
+  // Password hashes live in Better Auth's `account` table, not here
   role: varchar('role', { length: 20 }).default('user').notNull(),
   emailVerified: boolean('email_verified').default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -287,10 +300,9 @@ import { z } from 'zod';
 // Shared between client and server
 export const createUserSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters').max(100),
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(8, 'Password must be at least 8 characters')
-    .regex(/[A-Z]/, 'Must contain uppercase')
-    .regex(/[0-9]/, 'Must contain number'),
+  email: z.email('Invalid email address'),
+  // NIST SP 800-63B-4: length, not composition rules
+  password: z.string().min(15, 'Password must be at least 15 characters').max(128),
 });
 
 export const updateUserSchema = createUserSchema.partial().omit({ password: true });
@@ -327,10 +339,10 @@ export class ValidationError extends AppError {
 }
 
 // API route handler wrapper
-export function withErrorHandler(handler: Function) {
-  return async (req: Request) => {
+export function withErrorHandler<C>(handler: (req: Request, ctx: C) => Promise<Response>) {
+  return async (req: Request, ctx: C) => {
     try {
-      return await handler(req);
+      return await handler(req, ctx);
     } catch (error) {
       if (error instanceof AppError) {
         return Response.json(
@@ -367,16 +379,19 @@ export const protectedProcedure = t.procedure.use(authMiddleware);
 
 // server/routers/users.ts
 export const usersRouter = router({
-  list: publicProcedure
-    .input(z.object({ page: z.number().default(1) }))
+  list: protectedProcedure
+    .input(z.object({ page: z.number().int().min(1).default(1) }))
     .query(async ({ input }) => {
-      return db.select().from(users).limit(20).offset((input.page - 1) * 20);
+      // Explicit columns: private fields never leak
+      return db.select({ id: users.id, name: users.name }).from(users)
+        .orderBy(users.id).limit(20).offset((input.page - 1) * 20);
     }),
 
-  create: protectedProcedure
+  create: publicProcedure
     .input(createUserSchema)
-    .mutation(async ({ input, ctx }) => {
-      return db.insert(users).values(input).returning();
+    .mutation(async ({ input }) => {
+      const { user } = await auth.api.signUpEmail({ body: input }); // hashes the password
+      return { id: user.id };
     }),
 });
 
@@ -407,7 +422,7 @@ const { data } = trpc.users.list.useQuery({ page: 1 });
 - [ ] Images optimized (WebP, lazy loading)
 - [ ] Code splitting by route
 - [ ] Database indexes on queried fields
-- [ ] Caching strategy (Redis/CDN)
+- [ ] Caching strategy (Valkey/CDN)
 - [ ] Core Web Vitals passing (LCP < 2.5s, CLS < 0.1)
 
 ## Reliability
@@ -496,12 +511,13 @@ io.on('connection', (socket) => {
   
   // Broadcast updates to project members
   socket.on('task:update', async (data) => {
+    if (!(await checkTaskAccess(socket.data.user.id, data.id))) return;
     const task = await updateTask(data);
     io.to(`project:${task.projectId}`).emit('task:updated', task);
   });
 });
 
-// Client (React hook)
+// Client (React hook) — io and Socket come from 'socket.io-client'
 function useSocket(projectId: string) {
   const [socket, setSocket] = useState<Socket | null>(null);
 
@@ -543,9 +559,11 @@ await emailQueue.add('welcome-email', {
 });
 
 // Scheduled/recurring jobs
-await emailQueue.add('daily-digest', { type: 'digest' }, {
-  repeat: { pattern: '0 9 * * *' }, // Every day at 9 AM
-});
+await emailQueue.upsertJobScheduler(
+  'daily-digest',
+  { pattern: '0 9 * * *' }, // Every day at 9 AM
+  { name: 'daily-digest', data: { type: 'digest' } },
+);
 
 // Consumer — Process jobs
 const worker = new Worker('emails', async (job) => {
@@ -573,7 +591,7 @@ worker.on('failed', (job, error) => {
 ## Remember
 
 ```
-✦ TYPE SAFETY END-TO-END: Catch errors at compile time — tRPC, Zod, Prisma
+✦ TYPE SAFETY END-TO-END: Catch errors at compile time — tRPC, Zod, Drizzle
 ✦ REAL-TIME: SSE for simple updates, WebSocket for bidirectional communication
 ✦ BACKGROUND JOBS: Never process long tasks in request handlers — use queues
 ✦ CONVENTION OVER CONFIG: Use framework defaults — Next.js, Nuxt, SvelteKit

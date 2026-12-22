@@ -98,6 +98,7 @@ Global Tokens → Alias Tokens → Component Tokens
   --surface-secondary: var(--color-gray-800, #1f2937);
   --text-primary: var(--color-gray-50);
   --text-secondary: var(--color-gray-400, #9ca3af);
+  --text-link: var(--color-blue-400, #60a5fa); /* blue-600 fails 4.5:1 on gray-900 */
   --border-default: var(--color-gray-700);
 }
 ```
@@ -178,11 +179,10 @@ Primitives → Composites → Patterns → Templates
 ```tsx
 // Variant-driven component with proper types
 import { type VariantProps, cva } from 'class-variance-authority';
-import { forwardRef } from 'react';
 
 const buttonVariants = cva(
   // Base styles (always applied)
-  'inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {
@@ -207,33 +207,31 @@ const buttonVariants = cva(
 );
 
 interface ButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
+  extends React.ComponentPropsWithRef<'button'>, // React 19: ref is a normal prop
     VariantProps<typeof buttonVariants> {
   isLoading?: boolean;
 }
 
-const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, isLoading, children, disabled, ...props }, ref) => {
-    return (
-      <button
-        ref={ref}
-        className={buttonVariants({ variant, size, className })}
-        disabled={disabled || isLoading}
-        aria-busy={isLoading}
-        {...props}
-      >
-        {isLoading && (
-          <svg className="mr-2 h-4 w-4 animate-spin" viewBox="0 0 24 24" aria-hidden="true">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-          </svg>
-        )}
-        {children}
-      </button>
-    );
-  },
-);
-Button.displayName = 'Button';
+export function Button({
+  className, variant, size, isLoading, children, disabled, ...props
+}: ButtonProps) {
+  return (
+    <button
+      className={buttonVariants({ variant, size, className })}
+      disabled={disabled || isLoading}
+      aria-busy={isLoading}
+      {...props}
+    >
+      {isLoading && (
+        <svg className="mr-2 h-4 w-4 animate-spin" viewBox="0 0 24 24" aria-hidden="true">
+          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+        </svg>
+      )}
+      {children}
+    </button>
+  );
+}
 ```
 
 ### Compound Component Pattern
@@ -303,7 +301,7 @@ Every component MUST:
 
 ```tsx
 // Accessible Modal/Dialog
-import { useEffect, useRef } from 'react';
+import { cloneElement, useEffect, useId, useRef } from 'react';
 
 interface DialogProps {
   open: boolean;
@@ -358,7 +356,7 @@ interface FormFieldProps {
   label: string;
   error?: string;
   required?: boolean;
-  children: React.ReactElement;
+  children: React.ReactElement<React.InputHTMLAttributes<HTMLInputElement>>;
 }
 
 function FormField({ label, error, required, children }: FormFieldProps) {
@@ -451,11 +449,11 @@ function Navigation() {
           flex-col lg:flex-row
           gap-1 lg:gap-6
         `}
-        role="menubar"
       >
-        <li role="none"><a role="menuitem" href="/dashboard">Dashboard</a></li>
-        <li role="none"><a role="menuitem" href="/products">Products</a></li>
-        <li role="none"><a role="menuitem" href="/settings">Settings</a></li>
+        {/* Plain links: menu/menubar roles promise arrow-key behavior site nav lacks */}
+        <li><a href="/dashboard">Dashboard</a></li>
+        <li><a href="/products">Products</a></li>
+        <li><a href="/settings">Settings</a></li>
       </ul>
     </nav>
   );
@@ -470,10 +468,10 @@ function Navigation() {
 
 ```tsx
 // Button.stories.tsx
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/react-vite'; // your framework package
 import { Button } from './Button';
 
-const meta: Meta<typeof Button> = {
+const meta = {
   title: 'Primitives/Button',
   component: Button,
   tags: ['autodocs'],
@@ -489,10 +487,10 @@ const meta: Meta<typeof Button> = {
     isLoading: { control: 'boolean' },
     disabled: { control: 'boolean' },
   },
-};
+} satisfies Meta<typeof Button>;
 
 export default meta;
-type Story = StoryObj<typeof Button>;
+type Story = StoryObj<typeof meta>;
 
 export const Primary: Story = {
   args: { children: 'Button', variant: 'primary' },
@@ -632,12 +630,12 @@ function ThemeToggle() {
   const options: Theme[] = ['light', 'dark', 'system'];
 
   return (
-    <div role="radiogroup" aria-label="Theme selection">
+    <div role="group" aria-label="Theme selection">
       {options.map(option => (
         <button
           key={option}
-          role="radio"
-          aria-checked={theme === option}
+          type="button"
+          aria-pressed={theme === option}
           onClick={() => setTheme(option)}
           className={theme === option ? 'bg-blue-100 text-blue-700' : 'text-gray-500'}
         >

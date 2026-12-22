@@ -53,7 +53,7 @@ lsof -i -P -n | grep LISTEN
 
 # Network diagnostics
 ss -tuln                          # Open ports
-curl -w "@/tmp/curl-format.txt" -o /dev/null -s https://api.example.com/health
+curl -w 'dns:%{time_namelookup} connect:%{time_connect} tls:%{time_appconnect} ttfb:%{time_starttransfer} total:%{time_total}\n' -o /dev/null -s https://api.example.com/health
 dig api.example.com +short        # DNS resolution
 traceroute api.example.com        # Network path
 
@@ -142,12 +142,12 @@ async function suspectFunction(input: unknown) {
 ```javascript
 // Node.js heap analysis
 const v8 = require('v8');
-const fs = require('fs');
+let snapshotTaken = false;
 
 // Take heap snapshot
 function takeHeapSnapshot() {
-  const snapshotStream = v8.writeHeapSnapshot();
-  console.log(`Heap snapshot written to: ${snapshotStream}`);
+  const file = v8.writeHeapSnapshot();
+  console.log(`Heap snapshot written to: ${file}`);
 }
 
 // Monitor memory in production
@@ -164,11 +164,12 @@ function monitorMemory(intervalMs = 30000) {
       array_buffers_mb: Math.round(usage.arrayBuffers / 1048576),
     }));
     
-    // Alert if heap usage is high
-    const heapPct = usage.heapUsed / usage.heapTotal;
+    // Compare with the hard limit: heapTotal grows on demand and is always nearly full
+    const heapPct = usage.heapUsed / v8.getHeapStatistics().heap_size_limit;
     if (heapPct > 0.85) {
       console.error(`HIGH HEAP USAGE: ${(heapPct * 100).toFixed(1)}%`);
-      takeHeapSnapshot();
+      // Once only: a snapshot blocks the event loop and can double memory use
+      if (!snapshotTaken) { snapshotTaken = true; takeHeapSnapshot(); }
     }
   }, intervalMs);
 }

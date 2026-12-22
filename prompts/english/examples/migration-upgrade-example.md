@@ -94,7 +94,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   // Global validation pipe — validates ALL incoming requests
-  app.setGlobalPrefix('api');
+  app.setGlobalPrefix('api', { exclude: ['health'] }); // the proxy calls /health directly
   app.useGlobalPipes(new ValidationPipe({
     whitelist: true,          // Strip unknown properties
     forbidNonWhitelisted: true, // Throw on unknown properties
@@ -188,10 +188,12 @@ function authMiddleware(req, res, next) {
 ```typescript
 // NESTJS (after) — Guard with proper error handling
 // apps/nestjs-api/src/common/guards/auth.guard.ts
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Reflector } from '@nestjs/core';
 
+// Register globally in AppModule, or no route is protected:
+// providers: [{ provide: APP_GUARD, useClass: AuthGuard }]
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
@@ -201,7 +203,8 @@ export class AuthGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     // Check if route is public (skip auth)
-    const isPublic = this.reflector.get<boolean>('isPublic', context.getHandler());
+    const targets = [context.getHandler(), context.getClass()];
+    const isPublic = this.reflector.getAllAndOverride<boolean>('isPublic', targets);
     if (isPublic) return true;
 
     const request = context.switchToHttp().getRequest();
@@ -212,7 +215,7 @@ export class AuthGuard implements CanActivate {
     }
 
     try {
-      const payload = await this.jwtService.verifyAsync(token);
+      const payload = await this.jwtService.verifyAsync(token, { algorithms: ['HS256'] });
       request.user = payload;
     } catch (error) {
       // ✅ Fix: ALL invalid tokens are rejected (not just expired)
@@ -220,6 +223,12 @@ export class AuthGuard implements CanActivate {
         throw new UnauthorizedException('Token has expired');
       }
       throw new UnauthorizedException('Invalid authentication token');
+    }
+
+    // Enforce @Roles(): the decorator only stores metadata
+    const roles = this.reflector.getAllAndOverride<string[]>('roles', targets);
+    if (roles && !roles.includes(request.user.role)) {
+      throw new ForbiddenException('Insufficient role');
     }
 
     return true;

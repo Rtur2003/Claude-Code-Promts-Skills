@@ -62,9 +62,10 @@ npm install
 # │   └── main.tsx
 # ├── src-tauri/           # Rust backend
 # │   ├── src/
-# │   │   ├── main.rs      # Entry point
+# │   │   ├── main.rs      # Calls run() in lib.rs
 # │   │   ├── commands.rs   # IPC commands
-# │   │   └── lib.rs
+# │   │   └── lib.rs       # Builder and plugins
+# │   ├── capabilities/    # Plugin permissions
 # │   ├── Cargo.toml
 # │   └── tauri.conf.json  # App configuration
 # └── package.json
@@ -74,11 +75,11 @@ npm install
 ```rust
 // src-tauri/src/commands.rs
 use std::fs;
-use std::path::PathBuf;
-use tauri::Manager;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::DialogExt;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize)]
 pub struct FileInfo {
     name: String,
     path: String,
@@ -87,8 +88,16 @@ pub struct FileInfo {
 }
 
 #[tauri::command]
-pub async fn read_directory(path: String) -> Result<Vec<FileInfo>, String> {
-    let entries = fs::read_dir(&path)
+pub async fn read_directory(app: AppHandle, path: String) -> Result<Vec<FileInfo>, String> {
+    // The webview is untrusted: enforce an allowed root
+    let root = app.path().document_dir().and_then(|p| Ok(p.canonicalize()?))
+        .map_err(|e| e.to_string())?;
+    let dir = root.join(path).canonicalize().map_err(|e| e.to_string())?;
+    if !dir.starts_with(&root) {
+        return Err("Path is outside the allowed directory".into());
+    }
+
+    let entries = fs::read_dir(&dir)
         .map_err(|e| format!("Failed to read directory: {}", e))?;
     
     let mut files: Vec<FileInfo> = Vec::new();
@@ -114,17 +123,25 @@ pub async fn read_directory(path: String) -> Result<Vec<FileInfo>, String> {
 }
 
 #[tauri::command]
-pub async fn save_file(path: String, content: String) -> Result<(), String> {
-    fs::write(&path, &content)
-        .map_err(|e| format!("Failed to save file: {}", e))
+pub async fn save_file(app: AppHandle, content: String) -> Result<Option<String>, String> {
+    // The user, not the webview, picks the write path
+    let Some(file) = app.dialog().file().add_filter("Text", &["txt"]).blocking_save_file() else {
+        return Ok(None); // cancelled
+    };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    fs::write(&path, content).map_err(|e| e.to_string())?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
-// Register commands in main.rs
-fn main() {
+// src-tauri/src/lib.rs — register plugins and commands
+mod commands;
+
+pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
-            read_directory,
-            save_file,
+            commands::read_directory,
+            commands::save_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -135,7 +152,7 @@ fn main() {
 ```typescript
 // src/hooks/useFileSystem.ts
 import { invoke } from '@tauri-apps/api/core';
-import { open, save } from '@tauri-apps/plugin-dialog';
+import { open } from '@tauri-apps/plugin-dialog';
 import { useState, useCallback } from 'react';
 
 interface FileInfo {
@@ -172,15 +189,10 @@ export function useFileSystem() {
     return selected;
   }, []);
   
-  const saveFile = useCallback(async (content: string) => {
-    const path = await save({
-      filters: [{ name: 'Text', extensions: ['txt'] }],
-    });
-    if (path) {
-      await invoke('save_file', { path, content });
-    }
-    return path;
-  }, []);
+  const saveFile = useCallback(
+    (content: string) => invoke<string | null>('save_file', { content }),
+    [],
+  );
   
   return { files, loading, readDirectory, openFile, saveFile };
 }
@@ -191,7 +203,7 @@ export function useFileSystem() {
 ### Secure Electron Setup
 ```typescript
 // main.ts — Main process
-import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import path from 'path';
 
 function createWindow(): BrowserWindow {
@@ -207,7 +219,7 @@ function createWindow(): BrowserWindow {
     titleBarStyle: 'hiddenInset',   // Native-feeling title bar (macOS)
   });
   
-  // Content Security Policy
+  // CSP header (http/https only; file:// pages need a CSP <meta> tag)
   win.webContents.session.webRequest.onHeadersReceived((details, callback) => {
     callback({
       responseHeaders: {
@@ -219,7 +231,7 @@ function createWindow(): BrowserWindow {
     });
   });
   
-  if (process.env.NODE_ENV === 'development') {
+  if (!app.isPackaged) {
     win.loadURL('http://localhost:5173');
     win.webContents.openDevTools();
   } else {
@@ -306,14 +318,13 @@ class AppDatabase {
 ### Auto-Update
 ```typescript
 // Electron auto-update with electron-updater
+import { ipcMain, type BrowserWindow } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import log from 'electron-log';
 
 autoUpdater.logger = log;
 
 export function setupAutoUpdater(win: BrowserWindow) {
-  autoUpdater.checkForUpdatesAndNotify();
-  
   autoUpdater.on('update-available', (info) => {
     win.webContents.send('update:available', info.version);
   });
@@ -326,6 +337,8 @@ export function setupAutoUpdater(win: BrowserWindow) {
   ipcMain.handle('update:install', () => {
     autoUpdater.quitAndInstall();
   });
+  
+  autoUpdater.checkForUpdatesAndNotify();
 }
 ```
 
@@ -339,12 +352,11 @@ mac:
   category: public.app-category.developer-tools
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
-  notarize:
-    teamId: TEAM_ID
+  notarize: true              # credentials come from APPLE_* env vars
 
 win:
-  certificateFile: build/cert.pfx
-  signingHashAlgorithms: ['sha256']
+  signtoolOptions:            # or azureSignOptions; v27 renames both to win.sign
+    certificateSubjectName: Example Inc
 
 linux:
   category: Development
@@ -393,8 +405,6 @@ const menuTemplate: MenuItemConstructorOptions[] = [
   },
 ];
 
-// Window controls (macOS: left, Windows/Linux: right)
-// System tray behavior (macOS: menubar, Windows: system tray)
 ```
 
 ## Performance Targets

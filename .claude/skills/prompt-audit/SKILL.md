@@ -1,7 +1,7 @@
 ---
 name: prompt-audit
 description: Use before adding or publishing a prompt — when you need a deterministic audit of required headings, agent metadata, catalog registration, retired model references, and vague-advice language in this prompt library.
-allowed-tools: Bash(python ${CLAUDE_SKILL_DIR}/scripts/audit.py *) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/audit.py *)
+allowed-tools: Bash(python "${CLAUDE_SKILL_DIR}/scripts/audit.py" *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/audit.py" *)
 ---
 
 # Prompt Audit
@@ -15,16 +15,17 @@ Audit prompt files against this repository's measurable contribution standard. T
 1. Audit the active prompt set:
 
    ```bash
-   python ${CLAUDE_SKILL_DIR}/scripts/audit.py ../../prompts/english
+   python "${CLAUDE_SKILL_DIR}/scripts/audit.py" prompts/english
    ```
 
 2. Audit one file while editing:
 
    ```bash
-   python ${CLAUDE_SKILL_DIR}/scripts/audit.py ../../prompts/english/agents/your-prompt.md
+   python "${CLAUDE_SKILL_DIR}/scripts/audit.py" prompts/english/agents/your-prompt.md
    ```
 
 3. Pass `--json` when another tool or CI job needs machine-readable results.
+   Exit code 0 = clean, 1 = findings, 2 = nothing was audited.
 4. Fix every finding that is in scope. A clean report means only that configured structural checks passed.
 
 ## Checks

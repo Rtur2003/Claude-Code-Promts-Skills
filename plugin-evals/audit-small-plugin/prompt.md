@@ -2,7 +2,7 @@
 description: Activates the capability audit for a low-adoption Claude Code plugin candidate.
 tags: [capability-audit, smoke]
 runs: 1
-max_turns: 3
+max_turns: 6
 timeout_seconds: 120
 allowed_tools: [Skill]
 expected_outcome: Claude invokes capability-audit before recommending installation.

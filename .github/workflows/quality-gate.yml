@@ -6,77 +6,91 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
-  markdownlint:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: '3.10' }
+          - { os: ubuntu-latest, python: '3.14' }
+          - { os: macos-latest, python: '3.14' }
+          - { os: windows-latest, python: '3.14' }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run every script and hook against real input
+        run: python -m unittest discover -s tests -v
+
+  audits:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          node-version: '22'
-      - name: Lint all Markdown
+          python-version: '3.14'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Markdown lint
+        if: always()
         run: npx --yes markdownlint-cli2 '**/*.md'
-
-  doc-links:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Check internal links, anchors, and orphan pages
+      - name: Links, anchors, and orphan pages
+        if: always()
         run: python3 .claude/skills/doc-link-audit/scripts/check_links.py .
-
-  skill-audit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Audit bundled skills (frontmatter, SDO, collisions)
+      - name: Skills
+        if: always()
         run: python3 .claude/skills/skill-audit/scripts/audit.py .claude/skills
-
-  prompt-audit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Audit prompt structure and catalog registration
-        run: python3 .claude/skills/prompt-audit/scripts/audit.py prompts/english
-
-  deterministic-checks:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Scan for secrets, conflict markers, debug leftovers, untracked TODOs
+      - name: Prompts
+        if: always()
+        run: python3 .claude/skills/prompt-audit/scripts/audit.py .
+      - name: This repository's own Claude Code setup
+        if: always()
+        run: python3 .claude/skills/setup-audit/scripts/audit_setup.py .
+      - name: Credentials, conflict markers, and leftovers
+        if: always()
         run: bash .claude/skills/deterministic-checks/scripts/scan.sh .
+      - name: Routing table, files, and cases agree
+        if: always()
+        run: python3 evals/run_routing_eval.py
 
   plugin-validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Claude Code CLI
         run: npm install -g @anthropic-ai/claude-code
       - name: Validate plugin and marketplace manifests
-        run: |
-          claude plugin validate .claude-plugin/plugin.json
-          claude plugin validate .claude-plugin/marketplace.json
+        run: claude plugin validate .
 
-  routing-eval:
+  diff-integrity:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./
+        with:
+          # These files contain the patterns the check looks for.
+          exclude: ^tests/|^\.(claude|agents)/skills/
+
+  routing-live:
     runs-on: ubuntu-latest
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
-      - name: Static tier — every routing-table target file exists
-        run: python3 evals/run_routing_eval.py
-      - name: Live tier — model actually routes each case correctly (only if ANTHROPIC_API_KEY secret is set)
+          python-version: '3.14'
+      - name: Model routes each case correctly (only if the ANTHROPIC_API_KEY secret is set)
         if: ${{ env.ANTHROPIC_API_KEY != '' }}
         run: |
           pip install anthropic --quiet

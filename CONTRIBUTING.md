@@ -2,13 +2,14 @@
 
 ## Scope
 
-This repository is **English-only** and **Markdown-only**.
+This repository is **English-only**. Prompts are pure Markdown. Scripts live inside a skill or in `hooks/scripts/`, use only bash, awk, git, and the Python standard library, and come with tests.
 
 ## How to Contribute
 
 | Type | Description |
 |------|-------------|
 | New prompts | Agent, project-type, or workflow prompts |
+| False positives and missed cases | The exact command or diff, and what the script or hook said |
 | Improvements | Better structure, clarity, outcome quality |
 | Examples | Real-world APEI walkthroughs |
 | Maintenance | Link fixes, catalog cleanup, archive actions |
@@ -39,11 +40,20 @@ Every recommendation should end with a concrete:
 ### Currency Rule
 
 - Verify Claude Code features, commands, and model IDs against `code.claude.com/docs` and `platform.claude.com/docs` — never from memory.
-- Do not reference retired models (`claude-3-*`, `claude-opus-4-1`, `claude-sonnet-4-0`, `gpt-4o`) as current.
+- Do not present retired models as current. `prompt-audit` checks this against the list at the top of its script.
 - State framework versions only after checking the current stable release.
 
 Use this measurable checklist for prompt reviews:
 - [Prompt Review Checklist](prompts/english/workflows/prompt-review-checklist.md)
+
+## Script Standard
+
+- Exit 0 = clean, 1 = finding, 2 = nothing was checked. A script that could not do its job must not look like a pass.
+- Every rule has a test for what it catches and a test for ordinary code it must leave alone.
+- Document the limits in `SKILL.md`. Never print a credential.
+- After editing a skill, run `python3 .agents/skills/sync.py`.
+
+The full rules are in [AGENTS.md](AGENTS.md).
 
 ## Archive Workflow
 
@@ -55,7 +65,7 @@ If a prompt is low-value or overlapping:
 
 ## Required PR Checklist
 
-Copy this checklist into your PR description and complete all items:
+Complete the items that apply:
 
 - [ ] Markdown renders correctly
 - [ ] No spelling or grammar errors
@@ -69,10 +79,12 @@ Copy this checklist into your PR description and complete all items:
 - [ ] Navigation consistency checked across `README.md`, `prompts/english/INDEX.md`, `prompts/english/agents/INDEX.md`, `prompts/english/workflows/INDEX.md`, and `llms.txt`
 - [ ] Markdown lint passed: `npx markdownlint-cli2 '**/*.md'`
 
-Optional local checks:
+Run the checks before opening the PR:
 
 ```bash
-grep -r '\[.*\](.*\.md)' prompts/ | head
+python3 -m unittest discover -s tests
+python3 .claude/skills/doc-link-audit/scripts/check_links.py .
+python3 .claude/skills/prompt-audit/scripts/audit.py .
 npx markdownlint-cli2 '**/*.md'
 ```
 

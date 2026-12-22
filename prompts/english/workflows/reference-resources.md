@@ -50,9 +50,11 @@ The material this library is built on. Verify any Claude Code or model claim her
 
 ## Cross-tool config (AGENTS.md)
 
-In 2026 the major coding-agent vendors (Google, OpenAI, Sourcegraph, Cursor, Factory, and others) converged on **`AGENTS.md`** as a shared, tool-neutral instructions file. Claude Code reads `CLAUDE.md`, not `AGENTS.md` — but you can make one file serve every tool.
+In 2026 the major coding-agent vendors (Google, OpenAI, Sourcegraph, Cursor, Factory, and others) converged on **`AGENTS.md`** as a shared, tool-neutral instructions file. Claude Code reads it too (v2.1.277+), but only when the project has no `CLAUDE.md` or `CLAUDE.local.md`.
 
-**If your repo already has `AGENTS.md`:**
+**`AGENTS.md` only:** nothing to do.
+
+**`AGENTS.md` plus Claude-specific lines:** import it, because a `CLAUDE.md` alone would hide it:
 
 ```markdown
 # CLAUDE.md
@@ -63,7 +65,7 @@ In 2026 the major coding-agent vendors (Google, OpenAI, Sourcegraph, Cursor, Fac
 Use plan mode for changes under src/billing/.
 ```
 
-Claude loads the imported `AGENTS.md` at session start, then appends the Claude-specific lines. A symlink also works (`ln -s AGENTS.md CLAUDE.md`) when you have no Claude-specific content; on Windows use the import.
+Claude loads the imported `AGENTS.md` at session start, then the Claude-specific lines. Avoid keeping two full copies: they drift, and nothing warns you.
 
 **If you're standardizing a repo for multiple agents:** put the shared instructions in `AGENTS.md`, keep each tool's file (`CLAUDE.md`, `.cursor/rules/`, Devin Knowledge) as a thin wrapper that imports it plus its own extras. `/init` with `CLAUDE_CODE_NEW_INIT=1` reads `AGENTS.md`, Cursor rules, and Copilot instructions; `/import` brings another agent's full config (MCP servers, commands, subagents, skills) into Claude Code.
 

@@ -80,7 +80,7 @@ LIMIT 20 OFFSET 0;
 ```sql
 -- Composite index for the most common query pattern
 CREATE INDEX CONCURRENTLY idx_products_category_active_price 
-ON products (category_id, is_active, price) 
+ON products (category_id, price, id) -- id is the cursor tiebreaker in step 5
 WHERE is_active = true;
 
 -- Index for review aggregation
@@ -99,7 +99,7 @@ ORDER BY price ASC LIMIT 20;
 #### 3. Eliminate N+1 with JOIN + Aggregation
 
 ```typescript
-// ❌ Before: Prisma query with N+1 subqueries
+// ❌ Before: loads every review row just to average them in JS
 const products = await prisma.product.findMany({
   where: { categoryId: 5, isActive: true },
   include: {
@@ -121,7 +121,7 @@ const result = products.map(p => ({
 
 ```typescript
 // ✅ After: Single optimized query with pre-computed aggregates
-const products = await prisma.$queryRaw`
+const products = await prisma.$queryRaw<ProductRow[]>`
   SELECT p.id, p.name, p.price, p.image_url, p.slug,
          c.name as category_name,
          COALESCE(ra.avg_rating, 0) as avg_rating,
@@ -141,7 +141,7 @@ const products = await prisma.$queryRaw`
   OFFSET ${offset}
 `;
 
-// Result: 45ms → 12ms (eliminated N+1) ✅
+// Result: 45ms → 12ms (aggregation runs in the database) ✅
 ```
 
 ### ITERATE
@@ -184,43 +184,36 @@ async function withCache<T>(
 ): Promise<T> {
   const cacheKey = `${options.prefix}:${key}`;
   
+  // Wrap the value: spreading it into an object would corrupt arrays
+  const store = (value: T) => redis.setex(
+    cacheKey,
+    options.ttl + (options.staleWhileRevalidate ?? 0),
+    JSON.stringify({ value, cachedAt: Date.now() }),
+  );
+  
   // Try cache first
   const cached = await redis.get(cacheKey);
   if (cached) {
-    const parsed = JSON.parse(cached);
-    
-    // Check if stale but within revalidation window
-    if (parsed._cachedAt && options.staleWhileRevalidate) {
-      const age = (Date.now() - parsed._cachedAt) / 1000;
-      if (age > options.ttl && age < options.ttl + options.staleWhileRevalidate) {
-        // Serve stale, refresh in background
-        fetcher().then(fresh => {
-          redis.setex(cacheKey, options.ttl + (options.staleWhileRevalidate || 0), 
-            JSON.stringify({ ...fresh, _cachedAt: Date.now() }));
-        });
-      }
+    const { value, cachedAt } = JSON.parse(cached) as { value: T; cachedAt: number };
+    if (Date.now() - cachedAt > options.ttl * 1000) {
+      // Past the TTL but still stored: serve stale, refresh in background
+      fetcher().then(store).catch((err) => console.error('Cache refresh failed', err));
     }
-    
-    delete parsed._cachedAt;
-    return parsed as T;
+    return value;
   }
   
   // Cache miss — fetch and cache
   const data = await fetcher();
-  await redis.setex(
-    cacheKey, 
-    options.ttl + (options.staleWhileRevalidate || 0),
-    JSON.stringify({ ...data, _cachedAt: Date.now() }),
-  );
-  
+  await store(data);
   return data;
 }
 
 // Cache invalidation on product changes
 async function invalidateProductCache(categoryId: number): Promise<void> {
-  const keys = await redis.keys(`products:cat:${categoryId}:*`);
-  if (keys.length > 0) {
-    await redis.del(...keys);
+  // SCAN, not KEYS: KEYS blocks Redis while it walks the whole keyspace
+  const stream = redis.scanStream({ match: `products:cat:${categoryId}:*` });
+  for await (const keys of stream) {
+    if (keys.length > 0) await redis.unlink(...keys);
   }
 }
 ```
@@ -228,13 +221,18 @@ async function invalidateProductCache(categoryId: number): Promise<void> {
 ```typescript
 // src/routes/products.ts — Using the cache
 app.get('/api/products', async (req, res) => {
-  const { category, sort = 'price', page = '1' } = req.query;
-  const pageNum = parseInt(page as string);
-  const cacheKey = `cat:${category}:sort:${sort}:page:${pageNum}`;
+  const categoryId = Number(req.query.category);
+  const page = Number(req.query.page ?? 1);
+  const sort = req.query.sort ?? 'price';
+  // Validate before building the key, or clients can fill Redis with junk entries
+  if (!Number.isInteger(categoryId) || !Number.isInteger(page) || page < 1 || sort !== 'price') {
+    return res.status(400).json({ error: 'Invalid query' });
+  }
+  const cacheKey = `cat:${categoryId}:sort:${sort}:page:${page}`;
   
   const result = await withCache(
     cacheKey,
-    () => fetchProducts({ categoryId: Number(category), sort, page: pageNum }),
+    () => fetchProducts({ categoryId, sort, page }),
     {
       prefix: 'products',
       ttl: 300,                   // 5 min cache
@@ -255,7 +253,9 @@ app.get('/api/products', async (req, res) => {
 // Page 1: OFFSET 0  → fast
 // Page 100: OFFSET 1980 → slow (DB scans & discards 1980 rows)
 
-// ✅ After: Cursor-based pagination (constant time regardless of page)
+// ✅ After: Cursor-based pagination (an index seek, so cost does not grow with page depth)
+import { Prisma } from '@/generated/prisma/client'; // Prisma 7 output path
+
 interface PaginatedResult<T> {
   items: T[];
   cursor: string | null;
@@ -264,20 +264,20 @@ interface PaginatedResult<T> {
 
 async function fetchProductsCursor(params: {
   categoryId: number;
-  sort: string;
   cursor?: string;
   limit: number;
 }): Promise<PaginatedResult<Product>> {
-  const { categoryId, sort, cursor, limit } = params;
+  const { categoryId, cursor, limit } = params;
   
-  let cursorCondition = '';
+  // The cursor is client input: Prisma.sql binds it as parameters. Never interpolate
+  // it into $queryRawUnsafe, which would be a SQL injection hole
+  let cursorCondition = Prisma.empty;
   if (cursor) {
-    const decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString());
-    // Cursor encodes the last seen value for stable pagination
-    cursorCondition = `AND (p.price, p.id) > (${decoded.price}, ${decoded.id})`;
+    const { price, id } = JSON.parse(Buffer.from(cursor, 'base64url').toString());
+    cursorCondition = Prisma.sql`AND (p.price, p.id) > (${price}::numeric, ${id}::int)`;
   }
   
-  const products = await prisma.$queryRawUnsafe(`
+  const products = await prisma.$queryRaw<Product[]>`
     SELECT p.id, p.name, p.price, p.image_url, p.slug,
            c.name as category_name,
            COALESCE(ra.avg_rating, 0) as avg_rating,
@@ -289,12 +289,12 @@ async function fetchProductsCursor(params: {
              COUNT(*)::int as review_count
       FROM reviews r WHERE r.product_id = p.id
     ) ra ON true
-    WHERE p.category_id = $1
+    WHERE p.category_id = ${categoryId}
       AND p.is_active = true
       ${cursorCondition}
     ORDER BY p.price ASC, p.id ASC
-    LIMIT $2
-  `, categoryId, limit + 1); // Fetch one extra to check hasMore
+    LIMIT ${limit + 1}
+  `; // One extra row tells us hasMore
   
   const hasMore = products.length > limit;
   const items = products.slice(0, limit);
@@ -315,7 +315,7 @@ async function fetchProductsCursor(params: {
 ```
 ✅ Redis caching — 95% cache hit rate, 1-2ms response
 ✅ Stale-while-revalidate — Users never see slow responses
-✅ Cursor pagination — Constant time regardless of page depth
+✅ Cursor pagination — Deep pages cost the same as page 1
 ✅ Cache invalidation on product updates
 
 📊 Final Performance Comparison:
@@ -343,5 +343,5 @@ async function fetchProductsCursor(params: {
 2. **Index strategically**: Composite indexes matching your WHERE + ORDER BY pattern make the biggest impact
 3. **Eliminate N+1**: The most common API performance killer — always check for it
 4. **Cache aggressively**: Most product pages don't change frequently — cache with stale-while-revalidate
-5. **Cursor pagination**: OFFSET breaks at scale — cursor-based pagination is O(1) regardless of page depth
+5. **Cursor pagination**: OFFSET breaks at scale — cursor-based pagination seeks straight to the row through the index
 6. **Measure everything**: Before/after metrics prove the value and catch regressions

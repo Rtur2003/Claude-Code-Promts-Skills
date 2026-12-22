@@ -1,73 +1,43 @@
 # AGENTS.md
 
-## Project Overview
-- **Name**: Claude Code Prompts
-- **Type**: Prompt library (Markdown-first) plus tested scripts bundled as Claude Code and cross-agent skills (`.claude/skills/`, `.agents/skills/`) and safety hooks
-- **Purpose**: Production-ready system prompts for Claude Code, with cross-agent discovery through `AGENTS.md`, `.agents/skills/`, and `llms.txt`
-- **Core Methodology**: APEI cycle — Analyze → Plan → Execute → Iterate
-- **License**: MIT
-- **Language**: English only
+Project memory for every coding agent. `CLAUDE.md` imports this file, so edit only this one.
 
-## Routing skill
+## What this repository is
 
-`.claude/skills/find-prompt/SKILL.md` is the canonical routing table. `.agents/skills/find-prompt/SKILL.md` is a thin cross-agent adapter. Keep the canonical table, indexes, `llms.txt`, and eval cases in sync whenever a prompt is added, removed, or renamed.
+A Claude Code plugin named `apei` (MIT, English only) with two parts:
 
-## Repository Structure
+1. **Evidence tools**: scripts bundled as skills (`.claude/skills/`), hooks (`hooks/`), review agents (`.claude/agents/`), and a GitHub Action (`action.yml`).
+2. **Prompt library**: Markdown under `prompts/english/`, built on the APEI cycle (Analyze, Plan, Execute, Iterate).
 
-```
-├── AGENTS.md              # This file — project memory
-├── README.md              # Main catalog, portfolio table, common combinations
-├── REPOSITORY-MAP.md      # 30-second orientation, task -> file lookup
-├── QUICK-START.md         # 30-second setup guide
-├── USAGE.md               # Scenario-based prompt composition
-├── CONTRIBUTING.md        # Contribution guidelines
-├── CHANGELOG.md           # Version history (current: 2.2.0)
-├── llms.txt               # Full LLM router index
-├── .claude-plugin/
-│   ├── plugin.json        # Claude Code plugin manifest
-│   └── marketplace.json   # Installable marketplace catalog
-├── hooks/
-│   ├── hooks.json          # PreToolUse wiring
-│   └── scripts/            # block-destructive-commands.sh, block-secret-writes.sh
-├── .claude/skills/        # 7 Claude Code skills
-│   ├── find-prompt/
-│   ├── deterministic-checks/
-│   ├── changelog-from-commits/
-│   ├── doc-link-audit/
-│   ├── skill-audit/
-│   ├── capability-audit/
-│   └── prompt-audit/
-├── .agents/skills/        # Cross-agent adapters / mirrored deterministic skills
-├── evals/                  # find-prompt routing-accuracy regression tests (static + live tiers)
-├── .github/workflows/
-│   └── quality-gate.yml    # CI: lint, link audit, skill audit, prompt audit, deterministic-checks, plugin validate, routing eval
-└── prompts/
-    └── english/
-        ├── INDEX.md           # Global task -> file router
-        ├── agents/            # Active agent prompts + compatibility stubs
-        │   ├── INDEX.md       #   catalog with token counts + task router
-        │   └── archive/       # Archived prompts removed from active catalog
-        ├── base/              # Foundation prompt (universal best practices)
-        ├── project-types/     # Domain-specific prompts (11 files)
-        ├── examples/          # Real-world usage examples
-        └── workflows/         # Model selection, native features, Agent SDK,
-            └── INDEX.md       #   APEI, selection, troubleshooting, setup, maintenance
+`REPOSITORY-MAP.md` maps every directory. `.claude/skills/find-prompt/SKILL.md` holds the only routing table.
+
+## Commands
+
+```bash
+python3 -m unittest discover -s tests                                    # all scripts, hooks, and catalog consistency
+python3 .agents/skills/sync.py                                           # after editing a skill: refresh the copies
+python3 .claude/skills/doc-link-audit/scripts/check_links.py .           # links, anchors, orphan pages
+python3 .claude/skills/prompt-audit/scripts/audit.py .                   # prompt structure and retired models
+python3 .claude/skills/skill-audit/scripts/audit.py .claude/skills       # skill frontmatter and descriptions
+python3 .claude/skills/setup-audit/scripts/audit_setup.py .              # this repository's own setup
+python3 evals/run_routing_eval.py                                        # routing table, files, and cases agree; no model calls
+bash .claude/skills/deterministic-checks/scripts/scan.sh .               # credentials and leftovers
+npx markdownlint-cli2 '**/*.md'
+claude plugin validate .
 ```
 
-### Claude Code operation prompts (agents/)
+On Windows, use `python` instead of `python3`. `claude plugin eval . --no-publish`, `evals/run_routing_eval.py --claude`, and `evals/run_review_benchmark.py` make real model calls. Run them only when asked, with an explicit cost limit where the command has one.
 
-The library covers the current Claude Code / Claude ecosystem. Keep these accurate against `code.claude.com/docs` and `platform.claude.com/docs`:
+## Rules for scripts and hooks
 
-- `agent-skills-prompt.md` — SKILL.md authoring
-- `mcp-integration-prompt.md` — MCP servers, scopes, auth, injection safety
-- `claude-code-plugins-prompt.md` — plugin.json, marketplaces
-- `multi-agent-orchestration-prompt.md` — native subagents + dynamic workflows
-- `hooks-automation-prompt.md` — hook events and settings.json schema
-- `claude-code-workflow-prompt.md` — CLAUDE.md, rules, settings, permissions
-- `claude-code-modes-prompt.md` — adaptive thinking, effort, plan mode
-- `workflows/model-selection-guide.md` — model lineup and effort
-- `workflows/claude-code-native-features-guide.md` — the current feature surface
-- `workflows/agent-sdk-guide.md` — the Claude Agent SDK
+- Bash 3.2, POSIX awk, git, and the Python standard library only (Python 3.10 or newer). No `jq`, no gawk extensions, no `{n}` intervals in awk.
+- "Could not check" is never "clean". Exit 0 = clean, 1 = finding, 2 = nothing was checked.
+- Never print a credential. Build fake ones at run time in tests.
+- A new rule needs a test for what it catches and a test for ordinary code it must leave alone.
+- Hooks run on every tool call: no process per rule, and exit early when nothing applies.
+- Every awk file that a hook passes with `-f` must exist, or the guard blocks each call.
+- `hooks/scripts/lib/secrets.awk` and the copy in `deterministic-checks/scripts/` must be identical.
+- A script ships inside a skill whose `SKILL.md` documents it, with its limits. The exceptions are `hooks/scripts/`, `tests/`, `evals/`, and `.agents/skills/sync.py`.
 
 ## File Naming Conventions
 
@@ -117,31 +87,19 @@ Key elements:
 - Keep prompts concise — include token count in catalog tables
 - Use `⭐` emoji only for recommended/primary prompts in catalogs
 
-## Build & Development
-
-No build system for the prompts themselves. The bundled skill/hook scripts under `.claude/skills/*/scripts/` and `hooks/scripts/` are standalone (bash/Python, no install step, no dependency beyond what's noted in each `SKILL.md`).
-
-- **Install**: `git clone` the repo, or `claude --plugin-dir <path>` to try it as a plugin
-- **Validate links**: `python3 .claude/skills/doc-link-audit/scripts/check_links.py .` — real link/anchor checker, not a grep spot-check
-- **Validate formatting**: Open `.md` files in a Markdown previewer
-- **Lint**: `npx markdownlint-cli2 '**/*.md'`
-- **Pre-commit scan**: `bash .claude/skills/deterministic-checks/scripts/scan.sh .`
-- **Skill quality check**: `python3 .claude/skills/skill-audit/scripts/audit.py .claude/skills`
-- **Plugin checks**: `claude plugin validate .claude-plugin/plugin.json` and `claude plugin validate .claude-plugin/marketplace.json`
-
-## Bundled skills and scripts
-
-`.claude/skills/` ships 7 skills: `find-prompt`, 4 deterministic repository checks, `capability-audit`, and `prompt-audit`. `.agents/skills/` exposes the library to other agent hosts without maintaining a second routing table. `hooks/` ships 2 `PreToolUse` safety scripts. Keep the catalogs, adapters, routing cases, and scripts synchronized; test scripts against real input before documenting them as working.
-
 ## Common Tasks
+
+### Add a new skill or agent
+1. Create `.claude/skills/<name>/SKILL.md`, or `.claude/agents/<name>.md` and its path in `.claude-plugin/plugin.json`
+2. Add tests in `tests/test_scripts.py` if it has a script, and for a skill a case in `plugin-evals/` that should load it, listed in `plugin-evals/README.md`
+3. If it works outside Claude Code, add it to `SKILLS` in `.agents/skills/sync.py` and to `.agents/skills/README.md`, then run the script
+4. List it in `README.md`, `REPOSITORY-MAP.md`, and `llms.txt`; the tests check this
 
 ### Add a new agent prompt
 1. Create `prompts/english/agents/your-topic-prompt.md` using the template above; open with a "Use this when" line and a "Skip to" anchor list
-2. Update `prompts/english/agents/INDEX.md` — the task router and the catalog table (with a ~token estimate)
-3. Update `prompts/english/INDEX.md` task router
-4. Add a row to `.claude/skills/find-prompt/SKILL.md` and a routing eval case
-5. Add entry to the portfolio table and, if it is a recurring pairing, the Common Combinations table in `README.md`
-6. Add a line to `llms.txt` and `REPOSITORY-MAP.md`
+2. Update `prompts/english/agents/INDEX.md` (task router and catalog table with a token estimate) and `prompts/english/INDEX.md`
+3. Add a row to `.claude/skills/find-prompt/SKILL.md` and a case to `evals/cases/find-prompt-routing.jsonl`
+4. Add it to the portfolio table in `README.md`, and to `llms.txt`
 
 ### Add a new project-type prompt
 1. Create `prompts/english/project-types/your-domain-prompt.md`
@@ -188,11 +146,10 @@ update: enhance code review checklist  # Updates
 
 ## Things to Avoid
 
-- Don't add non-English content — this repo is English only
-- Don't add code beyond the bundled skill/hook scripts (`.claude/skills/*/scripts/`, `hooks/scripts/`) — the prompt content itself stays pure Markdown; a script added there must ship inside a skill with a `SKILL.md` documenting it, be dependency-free or note its dependency explicitly, and be tested against real input before being documented as working
-- Don't deviate from the APEI methodology in prompt design
-- Don't remove the Remember section from prompts
-- Don't use absolute URLs for internal links — use relative paths
-- Don't cite Claude Code features, commands, or model IDs from memory — verify against `code.claude.com/docs` / `platform.claude.com/docs`
-- Don't reference retired models (`claude-3-*`, `claude-opus-4-1`, `claude-sonnet-4-0`, `gpt-4o`) as current
+- Don't add non-English content
+- Don't cite Claude Code features, commands, or model IDs from memory; verify them against `code.claude.com/docs` and `platform.claude.com/docs`
+- Don't present retired or deprecated models as current; `prompt-audit` holds the list
+- Don't publish a number (accuracy, speed, savings) that was not measured here
+- Don't deviate from the APEI methodology in prompt design, or remove the Remember section
+- Don't use absolute URLs for internal links
 - Don't add filler or AI-cliché phrasing; every sentence carries information

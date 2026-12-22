@@ -283,13 +283,15 @@ Package CLAUDE.md:
 
 ### Context Loading
 
-When Claude Code works on a file, it loads CLAUDE.md files from:
+Claude Code loads `CLAUDE.md` from the working directory and its parents at launch. Files in subdirectories load on demand, when Claude first reads or edits a file there:
 
 ```
 Working on: apps/web/src/components/UserProfile.tsx
 
-Loaded context (in order):
+Started in the repo root, loaded at launch:
 1. CLAUDE.md                         (global conventions)
+
+Loaded on demand:
 2. apps/web/CLAUDE.md                (web app conventions)
 3. apps/web/src/CLAUDE.md            (source conventions, if exists)
 4. apps/web/src/components/CLAUDE.md (component conventions, if exists)
@@ -364,7 +366,7 @@ Package: $ARGUMENTS
 3. Create tsconfig.json extending root config
 4. Create CLAUDE.md with package conventions
 5. Create src/index.ts with initial exports
-6. Add to root turbo.json / nx.json pipeline
+6. Check it is covered by `tasks` in turbo.json / `targetDefaults` in nx.json
 7. Update root CLAUDE.md package map
 8. Run `pnpm install` to link the workspace
 9. Verify build: `turbo run build --filter=@mono/[name]`
@@ -383,7 +385,7 @@ Usage: `/new-package email-service`
 
 ### Test Commands
 - Test all: `turbo run test`
-- Test affected by changes: `turbo run test --filter=...[HEAD~1]`
+- Test affected by changes: `turbo run test --affected`
 - Test specific package: `turbo run test --filter=@mono/api`
 - Test with dependencies: `turbo run test --filter=@mono/api...`
 - E2E tests: `turbo run test:e2e --filter=@mono/web`
@@ -463,7 +465,7 @@ Stage 4 (after stage 3):
 
 | Signal | Action |
 |--------|--------|
-| CLAUDE.md > 400 lines | Split into directory-level files |
+| CLAUDE.md > 200 lines | Split into directory-level files |
 | Package has > 50 source files | Consider sub-packages |
 | Two teams working on same package | Split by domain boundary |
 | Build time > 5 minutes for one package | Optimize or split |

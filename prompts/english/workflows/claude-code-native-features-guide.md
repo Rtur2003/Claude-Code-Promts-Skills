@@ -48,8 +48,8 @@ The four-phase workflow: **explore** (plan mode, read the relevant code) → **p
 | **Bypass** | `bypassPermissions` | Everything — isolated containers/VMs only |
 
 - `Shift+Tab` cycles Manual → Accept edits → Plan, with Auto and Bypass slotted in where available.
-- **Auto mode is the default starting mode on Pro / Max / Team plans** in the terminal and VS Code. Enterprise seats and Console API keys start in Manual. `-p` and the Agent SDK start in Manual.
-- **`"auto"` and `"bypassPermissions"` in project or local settings are ignored** — they must be in `~/.claude/settings.json` or managed settings. `defaultMode: "bypassPermissions"` in project/local settings is also ignored.
+- **Auto is the built-in starting mode** for interactive terminal and VS Code sessions from v2.1.283, on every plan. `-p` and the Agent SDK start in Manual, where a call that needs approval is denied unless a rule, hook, or callback approves it.
+- **`"auto"` and `"bypassPermissions"` in project or local settings are ignored** — they must be in `~/.claude/settings.json` or managed settings.
 
 ### How auto mode works
 
@@ -68,7 +68,7 @@ Allowed: local file ops in the working dir, installing declared dependencies, re
 ```json
 {
   "permissions": {
-    "allow": ["Bash(npm run test:*)", "Bash(git commit *)", "Read(src/**)"],
+    "allow": ["Bash(npm run test *)", "Bash(git commit *)", "Read(src/**)"],
     "deny": ["Read(**/.env)", "Edit(migrations/**)"],
     "ask": ["Bash(git push *)"]
   }
@@ -84,7 +84,7 @@ Allowed: local file ops in the working dir, installing declared dependencies, re
 
 ## Sandboxing
 
-`/sandbox` or `sandbox.enabled` — OS-level filesystem and network isolation on macOS / Linux / WSL2. Auto-allow mode lets sandboxed commands run without asking, independent of the classifier, and works in Manual mode. Sandbox network requests route through the classifier.
+`/sandbox` or `sandbox.enabled` — OS-level filesystem and network isolation on macOS / Linux / WSL2. It covers shell commands only: the Read, Edit, and Write tools, hooks, and local MCP servers run outside it. The docs state that it isn't a security boundary, so run untrusted code in a container or VM.
 
 `--restricted` (`CLAUDE_CODE_RESTRICTED=1`) removes code-execution tools and `WebFetch`, confines file tools to the working dir, refuses `bypassPermissions`, and ignores user/project/local settings.
 
@@ -92,10 +92,10 @@ Allowed: local file ops in the working dir, installing declared dependencies, re
 
 ## Checkpoints & rewind
 
-- Every prompt creates a checkpoint. Claude snapshots files before each change.
-- `Esc Esc` or `/rewind` opens the menu: restore conversation only, code only, both, or **Summarize from here** / **Summarize up to here** (partial compaction).
+- Every prompt that starts a turn creates a checkpoint. Snapshots exist for the 100 most recent ones and are deleted after about 30 days.
+- `/rewind` (alias `/undo`), or `Esc Esc` with an empty prompt, opens the menu: restore conversation only, code only, both, or **Summarize from here** / **Summarize up to here** (partial compaction).
 - Checkpoints are saved with the conversation — close the terminal, resume later, still rewind.
-- **Checkpoints only track changes made through Claude's file-editing tools.** Bash and external-process changes are not captured. This is not a git replacement.
+- **Checkpoints only track changes made through Claude's file-editing tools.** Bash and external-process changes are not captured, and subagent edits usually aren't either. This is not a git replacement.
 
 Tell Claude to try something risky; if it fails, rewind and try another approach. That beats over-planning every move.
 
@@ -109,10 +109,12 @@ The context window holds the whole conversation — every message, file read, an
 |---|---|
 | `/clear` | Reset context between unrelated tasks. After two failed corrections on one issue, `/clear` and write a better prompt. |
 | `/compact <instructions>` | Controlled summarization: `/compact focus on the API changes` |
+| `/autocompact <size>` | Set when automatic compaction starts, such as `500k`. The default is about 400K on models with a native 1M window; `1M` restores the full window. |
 | `/rewind` → Summarize | Compact only part of the conversation |
 | `/btw <question>` | Ask a side question whose answer never enters history |
 | Subagents | Research and verification in a separate context that returns only a summary |
-| `/context` | See what loads at startup and what each file read costs |
+| `/context all` | See everything that fills the window, item by item |
+| `/skill-doctor` | See what each skill costs in context and how often it is used |
 | CLAUDE.md compaction note | `When compacting, always preserve the list of modified files and test commands` |
 
 Project-root CLAUDE.md is re-read from disk and re-injected after `/compact`. Nested and path-scoped rules reload as matching files are touched. Conversation-only instructions are lost — add them to CLAUDE.md to persist.
@@ -135,9 +137,11 @@ claude --permission-mode auto -p "fix all lint errors"
 tail -200 app.log | claude -p "flag any anomalies"
 ```
 
-- Still creates a resumable session unless `--no-session-persistence`.
-- `json` returns one object with a `result` field; `stream-json` prints one object per line starting with an init event.
-- `--allowedTools "Edit,Bash(git commit *)"` scopes an unattended run.
+- **`-p` skips the trust dialog:** hooks and MCP servers from the project's own files run, even in a folder you never trusted. Add `--bare` for a repository you don't control, and a read-only `--tools` list.
+- Creates a resumable session unless `--no-session-persistence`.
+- `json` returns one object with a `result` field; `stream-json` prints one object per line starting with an init event. `--json-schema '<schema>'` returns output that matches a schema.
+- `--allowedTools "Edit,Bash(git commit *)"` pre-approves tools; it does not remove the others. `--tools` limits which built-in tools exist, and `--disallowedTools` denies.
+- `--permission-prompts none` denies prompts nobody can answer. `--max-turns` and `--max-budget-usd` bound the run.
 - Use for CI, pre-commit hooks, and fan-out loops. See [multi-agent-orchestration-prompt](../agents/multi-agent-orchestration-prompt.md) for `/batch` and loop patterns.
 
 ---
@@ -150,11 +154,12 @@ tail -200 app.log | claude -p "flag any anomalies"
 | `claude --resume` | Pick from a list |
 | `/rename <name>` | Name a session; treat sessions like branches (`oauth-migration`) |
 | `/branch [name]` | Fork the conversation to try a different direction |
-| `/fork [prompt]` | Copy the conversation into a new background session (keeps the prompt cache) |
-| `/cd <path>` | Move the session to a new working directory without rebuilding the prompt cache |
+| `/fork [prompt]` | Copy the conversation into a new background session; you keep working here |
+| `/subtask <task>` | Hand a side task to a background subagent that has the full conversation and reports back here |
+| `/cd <path>` | Move the session to a new working directory and keep the conversation |
 | `/add-dir <path>` | Grant file access to another directory |
-| `claude --teleport` | Pull a web session into this terminal |
-| `claude --cloud` | Push the current session to the cloud, continue on mobile |
+| `claude --teleport` | Pull a cloud session into this terminal |
+| `claude --cloud "<task>"` | Start a new cloud session on a task |
 
 `ANTHROPIC_DEFAULT_MODEL` sets the model new sessions start on.
 
@@ -169,15 +174,15 @@ tail -200 app.log | claude -p "flag any anomalies"
 
 ## Cost control
 
-Claude Code's cost can run away in agentic loops — the most common community complaint in 2026. Guardrails:
+Agentic loops can spend far more than a single conversation. Guardrails:
 
 - Watch `/context` (fill level) and `/usage` (spend) on long runs.
-- Cap unattended runs: `--max-turns`, a `/goal` that stops on a condition, a size guideline for dynamic workflows.
+- Cap unattended runs: `--max-budget-usd`, `--max-turns`, a `/goal` that stops on a condition, a size guideline for dynamic workflows.
 - Test a fan-out on one directory before the whole repo.
 - A `Stop` hook that logs session token cost to CSV makes spend visible over time.
 - Pin `effortLevel` in settings so a product-side default change doesn't silently move it.
 
-The Pro plan ($20/mo) hits its ceiling fast under heavy agent use; sustained agentic work needs Max.
+Pick model and effort first: [model-selection-guide](model-selection-guide.md).
 
 ---
 
@@ -191,13 +196,13 @@ The Pro plan ($20/mo) hits its ceiling fast under heavy agent use; sustained age
 | **Claude Code on the web** (`claude.ai/code`) | Cloud sessions on Anthropic infra; long tasks you check back on; repos you don't have locally |
 | **Mobile** (Claude app) | Start, monitor, steer tasks from a phone |
 | **Remote Control** | Continue a local session from a phone or browser |
-| **Slack** | `@Claude` a bug report, get a PR back |
+| **Claude Tag** (Slack; Team and Enterprise) | `@Claude` in a channel; replaces the retired Claude Code in Slack |
 | **Chrome** | Debug live web apps; automate form filling |
 | **GitHub Actions** (`anthropics/claude-code-action`) | PR review, issue triage, `@claude` mentions in CI |
-| **Routines** | Scheduled cloud agents (`/schedule`); each run is a fresh remote session |
+| **Cloud scheduled tasks** (formerly routines) | Scheduled cloud agents (`/schedule`); each run is a fresh remote session |
 | **Agent SDK** | Claude Code as a library — see [agent-sdk-guide](agent-sdk-guide.md) |
 
-Every surface shares the same engine, so CLAUDE.md, settings, and MCP servers carry across.
+Every surface shares the same engine, so the CLAUDE.md, settings, and `.mcp.json` you commit apply on each of them. User-level files stay on your machine.
 
 For how Claude Code compares to Cursor, Codex, Aider, and Cline — and how to make one config serve all of them via `AGENTS.md` — see [reference-resources.md](reference-resources.md).
 
@@ -207,21 +212,21 @@ For how Claude Code compares to Cursor, Codex, Aider, and Cline — and how to m
 
 Grouped. Bundled skills marked **[S]**.
 
-**Session & context:** `/clear` `/resume` `/branch` `/fork` `/compact` `/context` `/export` `/rewind` `/btw` `/cd` `/add-dir`
+**Session & context:** `/clear` `/resume` `/branch` `/fork` `/compact` `/autocompact` `/context` `/export` `/rewind` `/btw` `/cd` `/add-dir`
 
-**Model & performance:** `/model` `/effort` `/fast` `/advisor`
+**Model & performance:** `/model` `/effort` `/fast` (`/advisor` is deprecated and turns off starting in January 2027)
 
-**Quality:** `/code-review` **[S]** (`--fix`, `--comment`, `ultra`) `/security-review` **[S]** `/verify` **[S]** `/debug` **[S]** `/simplify`
+**Quality:** `/code-review` **[S]** (`--fix`, `--comment`, `ultra`) `/security-review` `/verify` **[S]** `/run` **[S]** `/debug` **[S]** `/simplify` **[S]**
 
-**Parallel & workflows:** `/batch` **[S]** `/background` `/tasks` `/loop` **[S]** `/deep-research` `/goal` `/subtask` `/workflows`
+**Parallel & workflows:** `/batch` **[S]** `/background` `/tasks` `/loop` **[S]** `/deep-research` `/goal` `/subtask` `/workflows` `/schedule`
 
-**Setup & config:** `/init` `/memory` `/mcp` `/permissions` `/hooks` `/agents` `/skills` `/plugin` `/config` `/doctor` **[S]** `/statusline` `/output-style` `/theme` `/keybindings`
+**Setup & config:** `/init` `/memory` `/mcp` `/permissions` `/hooks` `/skills` `/skill-doctor` `/reload-skills` `/plugin` `/config` `/doctor` **[S]** `/statusline` `/output-style` `/theme` `/keybindings`
 
-**Usage:** `/usage` `/cost` `/status` `/insights` `/context`
+**Usage:** `/usage` (alias `/cost`) `/status` `/insights`
 
 **Cross-device:** `/remote-control` `/teleport` `/desktop` `/mobile` `/list-agents` `/autofix-pr`
 
-**Reference:** `/claude-api` **[S]** `/help` `/powerup` `/import` (from Codex/Gemini)
+**Reference:** `/claude-api` **[S]** `/help` `/powerup` `/import` (from Codex, Gemini CLI, or Cursor)
 
 Custom commands: `.claude/commands/*.md` (flat) or `.claude/skills/<name>/SKILL.md` (directory). Both support `$ARGUMENTS`, `$0`/`$1`, named `arguments:`, `` !`cmd` `` injection, `@file` refs. See [agent-skills-prompt](../agents/agent-skills-prompt.md).
 

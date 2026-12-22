@@ -16,9 +16,10 @@ Claude Code reads two separate layered systems: **instructions** (CLAUDE.md, rul
 Settings (higher precedence wins):
 ┌──────────────────────────────────────────────────────┐
 │ 1. Managed policy settings (org-controlled)          │
-│ 2. .claude/settings.local.json (personal, gitignored)│
-│ 3. .claude/settings.json (team, committed)           │
-│ 4. ~/.claude/settings.json (user-global)             │
+│ 2. Command line (--settings and other flags)         │
+│ 3. .claude/settings.local.json (personal, gitignored)│
+│ 4. .claude/settings.json (team, committed)           │
+│ 5. ~/.claude/settings.json (user-global)             │
 └──────────────────────────────────────────────────────┘
 
 Instructions (CLAUDE.md + .claude/rules/) are ADDITIVE, not overriding —
@@ -37,7 +38,7 @@ in that subdirectory.
 your-project/
 ├── CLAUDE.md                  # Project memory & conventions
 ├── .claude/
-│   └── settings.json          # Hooks, permissions, MCP servers
+│   └── settings.json          # Hooks, permissions
 └── src/
     └── ...
 ```
@@ -48,7 +49,7 @@ your-project/
 your-project/
 ├── CLAUDE.md                  # Global project context
 ├── .claude/
-│   ├── settings.json          # Hooks, permissions, MCP
+│   ├── settings.json          # Hooks, permissions
 │   └── commands/              # Custom slash commands
 │       ├── review.md          # /review
 │       ├── deploy.md          # /deploy
@@ -103,11 +104,13 @@ monorepo/
 
 ### What Goes in CLAUDE.md
 
-CLAUDE.md is the single most important file for Claude Code. It persists across sessions, loads automatically, and provides context without consuming conversation tokens.
+CLAUDE.md loads in full at the start of every session, so every line costs context in every session. Keep it **under 200 lines**: facts Claude cannot infer from the code. Move topic rules to `.claude/rules/` with `paths:`, and procedures to skills. An `@import` splits the file but loads the same number of tokens. `/context all` shows what loaded.
+
+If the repository already has an `AGENTS.md` and no `CLAUDE.md`, Claude Code reads that instead (v2.1.277+). If both exist, only `CLAUDE.md` loads; add `@AGENTS.md` to it to include the other.
 
 ### Root CLAUDE.md Template
 
-Use this as your project root `CLAUDE.md`. Copy and customize:
+Use this as your project root `CLAUDE.md`. Fill in what applies and delete the rest:
 
 ```markdown
 # CLAUDE.md
@@ -262,7 +265,7 @@ Express/Fastify API server for the main application.
   "outputStyle": "Concise",
   "permissions": {
     "allow": [
-      "Bash(npm run test:*)",
+      "Bash(npm run test *)",
       "Bash(npm run lint)",
       "Bash(npm run build)",
       "Bash(npx tsc --noEmit)",
@@ -280,11 +283,12 @@ Express/Fastify API server for the main application.
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Edit|Write",
+        "matcher": "Write|Edit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/block-secrets.sh"
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/block-secret-writes.sh\"",
+            "onFailure": "block"
           }
         ]
       }
@@ -295,9 +299,8 @@ Express/Fastify API server for the main application.
         "hooks": [
           {
             "type": "command",
-            "command": "npx prettier --write",
-            "args": ["${tool_input.file_path}"],
-            "async": true
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/format.mjs"]
           }
         ]
       }
@@ -305,12 +308,12 @@ Express/Fastify API server for the main application.
   },
   "env": { "CLAUDE_CODE_SUBAGENT_MODEL": "haiku" },
   "statusLine": { "type": "command", "command": ".claude/statusline.sh" },
-  "enabledPlugins": ["acme-tools@acme"],
+  "enabledPlugins": { "acme-tools@acme": true },
   "autoMemoryEnabled": true
 }
 ```
 
-Hook config: the `hooks` value is an array of `{ matcher, hooks: [{ type, command, ... }] }` entries. The command receives the hook event as JSON on stdin — extract fields with `jq` or the `${tool_input.field}` substitution, not the old `$CLAUDE_FILE_PATH` env var. Full hook reference: [../agents/hooks-automation-prompt.md](../agents/hooks-automation-prompt.md).
+Hook config: the `hooks` value is an array of `{ matcher, hooks: [{ type, command, ... }] }` entries. The command receives the hook event as JSON on stdin and must read the file path from there; `${tool_input.field}` is not filled in for command hooks. Copy `block-secret-writes.sh` together with its `lib/` folder from [`hooks/scripts/`](../../../hooks/scripts/), and `format.mjs` from the [hook recipes](../agents/hooks-automation-prompt.md#recipes).
 
 MCP servers belong in `.mcp.json` at the project root (committed, team-shared), not in `settings.json`. Full MCP setup: [../agents/mcp-integration-prompt.md](../agents/mcp-integration-prompt.md).
 
@@ -320,6 +323,7 @@ MCP servers belong in `.mcp.json` at the project root (committed, team-shared), 
 
 ```
 managed policy settings          highest precedence, org-controlled
+command line (--settings)        this session only
 your-project/.claude/settings.local.json   personal, not committed
 your-project/.claude/settings.json         team, committed to git
 ~/.claude/settings.json                     user-global
@@ -342,7 +346,7 @@ Custom commands have been merged into skills. A file at `.claude/commands/deploy
 
 ### Skill file format
 
-`SKILL.md` = YAML frontmatter + Markdown instructions. Use `$ARGUMENTS` / `$1` / `$2` for parameters, `` !`cmd` `` for injected context, `@file` for file references.
+`SKILL.md` = YAML frontmatter + Markdown instructions. Use `$ARGUMENTS` / `$0` / `$1` for parameters, `` !`cmd` `` for injected context, `@file` for file references.
 
 #### Example: `.claude/skills/review/SKILL.md`
 
@@ -426,7 +430,7 @@ Usage: `/debug login fails when email contains a plus sign`
 
 ### Strategy 1: Single Prompt in CLAUDE.md (Simple Projects)
 
-For small projects, embed the core prompt directly in your `CLAUDE.md`:
+For small projects, embed the core prompt directly in your `CLAUDE.md`. Its full token cost is then paid in every session, so prefer Strategy 2 or the plugin once `CLAUDE.md` passes 200 lines:
 
 ```markdown
 # CLAUDE.md
@@ -613,7 +617,7 @@ Set your personal coding preferences that apply to all projects:
 ## My Defaults
 - Prefer TypeScript over JavaScript
 - Use functional programming patterns when possible
-- Always add JSDoc for public APIs
+- Add JSDoc for public APIs
 - I prefer explicit error handling over try/catch
 
 ## Communication
@@ -633,14 +637,15 @@ Set your personal coding preferences that apply to all projects:
 {
   "permissions": {
     "allow": [
-      "Read",
-      "Edit",
-      "Write"
+      "Edit(*)",
+      "Write(*)"
     ]
   },
   "enableAllProjectMcpServers": false
 }
 ```
+
+This accepts edits without asking, in every project, but only inside the working directories. The bare names `Edit` and `Write` would also cover files outside them.
 
 Put MCP servers in `.mcp.json` (project root), not `settings.json`. For a hosted GitHub MCP server with OAuth instead of a PAT, see [../agents/mcp-integration-prompt.md](../agents/mcp-integration-prompt.md).
 
@@ -785,13 +790,13 @@ CLAUDE.md tracks:
 
 | Problem | Cause | Solution |
 |---------|-------|---------|
-| CLAUDE.md not being read | File not in project root | Move to repo root directory |
-| Hooks not firing | Invalid JSON in settings.json | Validate JSON syntax |
-| Custom command not showing | Wrong directory or extension | Must be `.claude/commands/*.md` |
+| CLAUDE.md not being read | Started outside its directory tree, or excluded | Check `/context all`; run the [`setup-audit`](../../../.claude/skills/setup-audit/SKILL.md) skill |
+| Hooks not firing | Invalid JSON, a matcher that never matches, a missing script or `jq` | Run the `setup-audit` skill; then `claude --debug-file hooks.log` |
+| Custom command not showing | Wrong directory or name | `.claude/skills/<name>/SKILL.md` or `.claude/commands/<name>.md` |
 | Context lost between sessions | CLAUDE.md not updated | Use `/memory` to save state |
-| Too many tokens consumed | CLAUDE.md too large | Split into directory-level files |
+| Too many tokens consumed | CLAUDE.md too large | Move topics to `.claude/rules/` with `paths:`, procedures to skills |
 | Team settings conflicting | Multiple settings sources | Use project `.claude/settings.json` |
-| MCP server not connecting | Wrong command or env vars | Test server command manually |
+| MCP server not connecting | Missing `type`, wrong command or env vars | `claude mcp get <name>`; run the command by hand |
 
 ---
 
@@ -802,7 +807,7 @@ CLAUDE.md tracks:
 - [ ] Add `.claude/commands/` for task-specific prompts you use often
 - [ ] Add subdirectory `CLAUDE.md` files for complex projects
 - [ ] Commit `.claude/` directory to git for team sharing
-- [ ] Add sensitive values (tokens, secrets) to `.gitignore` or use env vars
+- [ ] Keep tokens in environment variables, and add `.claude/settings.local.json` and `CLAUDE.local.md` to `.gitignore`
 - [ ] Test hooks by making a small edit and verifying auto-format runs
 - [ ] Test custom commands with `/command-name`
 - [ ] Review token usage with `/cost` after first session
@@ -819,4 +824,4 @@ Key principles:
 3. **Custom commands are your shortcuts** — turn complex workflows into one-liners
 4. **Layer your configuration** — global defaults + project specifics + directory context
 5. **Commit your config** — team alignment through shared `.claude/` settings
-6. **Update after every session** — CLAUDE.md should grow smarter with your project
+6. **Prune as you add** — delete a CLAUDE.md line once the code, a hook, or a skill covers it
