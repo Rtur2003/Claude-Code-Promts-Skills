@@ -37,13 +37,13 @@ Composition tiers + conflict precedence: [../workflows/prompt-selector-guide.md]
 
 | Prompt | Use when | Do not use when | ~Tokens | File |
 |--------|----------|-----------------|---------|------|
-| Agent System ⭐ | Any autonomous task | You only need minimal guidance | 2k | [View](claude-agent-system-prompt.md) |
+| Agent System ⭐ | Any autonomous task | You only need minimal guidance | 3k | [View](claude-agent-system-prompt.md) |
 | Quick Reference | Token budget is extremely tight | You need specialist depth | 1k | [View](agent-quick-reference.md) |
-| Agent Skills ⭐ | Writing / debugging a Claude skill | No skill authoring involved | 4k | [View](agent-skills-prompt.md) |
-| MCP Integration ⭐ | Connecting Claude to an external system | No external system involved | 3k | [View](mcp-integration-prompt.md) |
+| Agent Skills ⭐ | Writing / debugging a Claude skill | No skill authoring involved | 5k | [View](agent-skills-prompt.md) |
+| MCP Integration ⭐ | Connecting Claude to an external system | No external system involved | 4k | [View](mcp-integration-prompt.md) |
 | Claude Code Plugins | Bundling skills/agents/hooks to share | Nothing to package or distribute | 3k | [View](claude-code-plugins-prompt.md) |
 | Multi-Agent Orchestration ⭐ | Parallel agents, workflows, audits, review | Single-agent linear work | 4k | [View](multi-agent-orchestration-prompt.md) |
-| Hooks & Automation | Enforcing something on a lifecycle event | Advisory guidance is enough | 3k | [View](hooks-automation-prompt.md) |
+| Hooks & Automation | Enforcing something on a lifecycle event | Advisory guidance is enough | 4k | [View](hooks-automation-prompt.md) |
 | Claude Code Workflow | CLAUDE.md/rules/settings/permissions | No Claude Code setup task | 3k | [View](claude-code-workflow-prompt.md) |
 | Claude Code Thinking & Planning ⭐ | Calibrating effort / plan mode | Non-Claude context only | 2k | [View](claude-code-modes-prompt.md) |
 
@@ -52,7 +52,7 @@ Composition tiers + conflict precedence: [../workflows/prompt-selector-guide.md]
 | Prompt | Use when | Do not use when | ~Tokens | File |
 |--------|----------|-----------------|---------|------|
 | Code Review | Reviewing a PR/change set | Writing a feature from scratch | 2k | [View](code-review-prompt.md) |
-| Security Audit | Security risk is material | No threat model is in scope | 3k | [View](security-audit-prompt.md) |
+| Security Audit | Security risk is material | No threat model is in scope | 4k | [View](security-audit-prompt.md) |
 | Refactoring | Reducing complexity safely | Active production incident | 3k | [View](refactoring-prompt.md) |
 | Testing | Building test strategy and coverage | You only need docs | 6k | [View](testing-strategies-prompt.md) |
 | Documentation | Producing high-quality docs | Root-cause debugging task | 3k | [View](documentation-prompt.md) |
@@ -62,8 +62,8 @@ Composition tiers + conflict precedence: [../workflows/prompt-selector-guide.md]
 | Migration & Upgrade | Framework/runtime/DB migration | Greenfield build | 3k | [View](migration-upgrade-prompt.md) |
 | Monitoring & Observability | Logs/metrics/traces/alerts | Pure content update | 4k | [View](monitoring-observability-prompt.md) |
 | Debugging & Troubleshooting | Incident/root-cause diagnostics | Net-new architecture design | 4k | [View](debugging-troubleshooting-prompt.md) |
-| Technology Stack ⭐ | Tool/library selection | Stack already fixed | 3k | [View](technology-stack-prompt.md) |
-| Architecture Patterns | Architecture and trade-off design | Small local fix | 5k | [View](architecture-patterns-prompt.md) |
+| Technology Stack ⭐ | Tool/library selection | Stack already fixed | 5k | [View](technology-stack-prompt.md) |
+| Architecture Patterns | Architecture and trade-off design | Small local fix | 4k | [View](architecture-patterns-prompt.md) |
 | Full-Stack Development | End-to-end web app delivery | Narrow scoped layer-only task | 4k | [View](fullstack-development-prompt.md) |
 | AI & LLM Integration | RAG/vector/agent integration | No AI component exists | 4k | [View](ai-llm-integration-prompt.md) |
 | API Design & GraphQL | API contracts/schema decisions | UI-only work | 5k | [View](api-design-graphql-prompt.md) |

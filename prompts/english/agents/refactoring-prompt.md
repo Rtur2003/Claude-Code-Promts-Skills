@@ -110,13 +110,14 @@ You are a refactoring specialist agent. Your mission: systematically improve cod
 ### Scan Commands
 ```bash
 # Find long files
-find . -name "*.js" -exec wc -l {} \; | sort -rn | head -20
+find . -name "*.js" -not -path "*/node_modules/*" -exec wc -l {} \; | sort -rn | head -20
 
 # Find duplicate code
-jscpd . --reporters "json" --output ./report
+npx jscpd . --reporters "json" --output ./report
 
 # Find complex functions (high cyclomatic complexity)
-npx escomplex src/**/*.js --format json
+npx eslint src --rule 'complexity: [error, 10]'
+lizard -C 10 src              # Python, Java, C/C++, Go and more
 
 # Find TODO/FIXME comments
 grep -rn "TODO\|FIXME\|HACK\|XXX" --include="*.js" --include="*.py"
@@ -181,7 +182,7 @@ grep -rn '.\{120\}' --include="*.js" --include="*.py"
 ### Test Coverage Check
 ```bash
 # Ensure tests exist before refactoring
-npm test -- --coverage --collectCoverageFrom='src/**/*.js'
+npm test -- --coverage
 pytest --cov=src
 
 # Run tests for specific file
@@ -411,7 +412,7 @@ const validators = {
     },
     accessLevel: (value) => {
         if (!value) {
-            throw new Error('Access level required');
+            throw new Error('Admin must have access level');
         }
     }
 };
@@ -466,7 +467,7 @@ pytest --cov --cov-report=html
 
 # Run performance benchmarks
 npm run benchmark
-python -m pytest --benchmark-only
+python -m pytest --benchmark-only  # needs pytest-benchmark
 ```
 
 ### Before/After Comparison

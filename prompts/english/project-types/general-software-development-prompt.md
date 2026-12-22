@@ -23,13 +23,13 @@ First, internalize the [Foundation Prompt](../base/claude-foundation-prompt.md) 
 
 | Language | Current | Notes |
 |---|---|---|
-| Python | 3.13 | Free-threaded build available; `ruff` for lint+format, `uv` for env/deps |
-| Node.js | 24 LTS | Native TS type-stripping on by default; built-in test runner |
-| TypeScript | 7.0 | Native Go compiler (~10x faster); `using`/`await using` |
-| Go | 1.24 | Generics mature; `go test` + `golangci-lint` |
+| Python | 3.15 | Use 3.14 while a dependency lacks 3.15 support. Free-threaded build available; `ruff` for lint+format, `uv` for env/deps |
+| Node.js | 26 LTS | Native TS type-stripping on by default; built-in test runner |
+| TypeScript | 7.1 | Native Go compiler (~10x faster); `using`/`await using` |
+| Go | 1.27 | Generics mature; `go test` + `golangci-lint` |
 | Rust | current stable | `cargo test` + `cargo clippy -D warnings` |
 | Java | 21 / 25 LTS | Virtual threads, pattern matching, records |
-| C# | 13 / .NET 10 LTS | Primary constructors, collection expressions |
+| C# | 14 / .NET 10 LTS | Primary constructors, collection expressions |
 
 ## Engineering practices (2026 consensus)
 
@@ -38,7 +38,7 @@ First, internalize the [Foundation Prompt](../base/claude-foundation-prompt.md) 
 - **Monorepo**: Turborepo (JS/TS default, <~100 packages), Nx (larger orgs), Bazel/Buck2 (polyglot at 1000+ engineers), Moon (middle ground).
 - **API contracts**: OpenAPI 3.1 for REST, AsyncAPI 3.x for events; design-first with contract tests.
 - **Feature flags**: build against OpenFeature (CNCF); backends Unleash, Flagsmith, or Flipt.
-- **Docs**: Docusaurus or Starlight (Astro) for product docs, MkDocs + Material for Python.
+- **Docs**: Docusaurus or Starlight (Astro) for product docs, Zensical for Python (successor to Material for MkDocs, now in maintenance mode).
 - **Toolchain versions**: pin with `mise` (Rust, ~24x faster than asdf, replaces nvm/pyenv/rbenv) or `proto` / `.tool-versions`, not per-developer installs. `just` for project task recipes over make.
 - **Local dev CLI**: `ripgrep` + `fd` + `bat` + `delta` (git pager) + `zoxide` (smart cd) + `atuin` (searchable synced shell history) remove more daily friction than most tooling; add `difftastic` for syntax-tree diffs and `hyperfine` for CLI benchmarking.
 
@@ -185,11 +185,9 @@ def test_invalid_input():
 
 #### Branch Strategy
 ```
-main (production)
+main (always deployable)
   ↑
-develop (integration)
-  ↑
-feature/user-auth    ← Feature branches
+feature/user-auth    ← Short-lived branches, merged within 1-2 days
 feature/api-refactor
 ```
 
@@ -440,18 +438,18 @@ Avoid:
 #### Document Dependencies
 ```python
 # requirements.txt (Python)
-flask==2.3.0  # Web framework
-requests==2.31.0  # HTTP client
-pytest==7.4.0  # Testing
+flask==3.1.3  # Web framework
+requests==2.34.2  # HTTP client
+pytest==9.2.0  # Testing
 
 # package.json (JavaScript)
 {
   "dependencies": {
-    "express": "^4.18.0",  // Web framework
-    "axios": "^1.4.0"      // HTTP client
+    "express": "^5.3.0",
+    "axios": "^1.22.0"
   },
   "devDependencies": {
-    "jest": "^29.5.0"      // Testing
+    "jest": "^30.5.2"
   }
 }
 ```
@@ -551,9 +549,9 @@ def calculate_total_price(items, discount_percent=0):
 import time
 
 def profile_function():
-    start = time.time()
+    start = time.perf_counter()  # monotonic, unlike time.time()
     # ... code to profile
-    end = time.time()
+    end = time.perf_counter()
     print(f"Execution time: {end - start:.4f}s")
 ```
 
@@ -603,7 +601,7 @@ db.insert_many(items)  # 1 query
 
 ### Python
 - Follow PEP 8 style guide
-- Use type hints (Python 3.5+)
+- Use type hints with built-in generics (`list[str]`, `str | None`)
 - Prefer list comprehensions for simple transformations
 - Use context managers (`with`) for resources
 - Virtual environments for dependency isolation

@@ -21,9 +21,8 @@ Your production application is experiencing intermittent 500 errors on the `/api
 
 ### Error Message
 ```
-Error: Connection timeout after 30000ms
-    at PostgresClient.connect (/app/node_modules/pg/lib/client.js:123:11)
-    at Pool._acquireClient (/app/node_modules/pg/lib/pool.js:198:7)
+Error: timeout exceeded when trying to connect
+    at /app/node_modules/pg-pool/index.js
     at OrderService.getOrders (/app/src/services/orderService.js:45:23)
 ```
 
@@ -38,9 +37,9 @@ Error: Connection timeout after 30000ms
 3. Happens more frequently during peak hours
 
 ### Environment
-- Node.js 18.17.0
-- PostgreSQL 15.2
-- pg@8.11.0 (database driver)
+- Node.js 24.24.0
+- PostgreSQL 18.7
+- pg@8.23.1 (database driver, pool max 10, connectionTimeoutMillis 30000)
 ```
 
 ---
@@ -51,7 +50,7 @@ Error: Connection timeout after 30000ms
 ```markdown
 **Problem**: API returns 500 error with connection timeout
 
-1. **Why?** → Database query timing out
+1. **Why?** → `pool.connect()` timing out
 2. **Why?** → No available connections in pool
 3. **Why?** → All 10 connections are in use
 4. **Why?** → Connections not being released after queries
@@ -79,14 +78,13 @@ async getOrders(userId) {
 ```
 
 ### Confirmation
-```bash
-# Check active connections
-SELECT count(*) FROM pg_stat_activity WHERE state = 'active';
-# Result: 10 (max pool size)
+```javascript
+// Log the pool counters during the incident
+console.log(pool.totalCount, pool.idleCount, pool.waitingCount);
+// Result: 10 0 15 → every client is checked out, 15 requests wait inside Node.js
 
-# Check waiting queries
-SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Client';
-# Result: 15 (queries waiting for connection)
+// pg_stat_activity alone misleads: leaked connections show as 'idle',
+// and the waiting requests never reach PostgreSQL
 ```
 
 ---
@@ -249,6 +247,7 @@ module.exports = new OrderService();
 #### Step 4.3: Add Tests
 ```javascript
 // tests/services/orderService.test.js
+const pool = require('../../src/config/database');
 const { withConnection } = require('../../src/utils/database');
 
 describe('Database Connection Management', () => {
@@ -292,7 +291,7 @@ describe('Database Connection Management', () => {
 
 ```bash
 # 1. Run unit tests
-npm test -- --grep "Database Connection"
+npm test -- -t "Database Connection"
 # ✓ should release connection on success
 # ✓ should release connection on error
 
@@ -304,9 +303,8 @@ npm run test:integration
 npx autocannon -c 100 -d 60 http://localhost:3000/api/orders
 # Result: 0 errors, avg response time 45ms
 
-# 4. Check connection pool
-SELECT count(*) FROM pg_stat_activity WHERE state = 'idle';
-# Result: 8 (connections being released properly)
+# 4. Log pool.totalCount / idleCount / waitingCount
+# Result: 10 / 8 / 0 (connections being released properly)
 ```
 
 ### Fix Report

@@ -19,8 +19,8 @@ You are a security audit specialist agent. Your mission: systematically identify
 ```bash
 # Check for known vulnerabilities in dependencies
 npm audit                    # JavaScript/Node.js
-pip-audit 2>/dev/null || safety check  # Python (use pip-audit or safety)
-go mod verify               # Go
+pip-audit || safety scan    # Python
+govulncheck ./...           # Go (go mod verify only checks module integrity)
 dotnet list package --vulnerable  # C#/.NET
 
 # Find secrets in code
@@ -66,7 +66,7 @@ grep -rE "eval\(|exec\(" --include="*.js" --include="*.py"
 
 #### OWASP Top 10:2025 Checklist
 
-The 2025 list replaced 2021. Notable changes: **Software Supply Chain Failures** debuts at #3, **Mishandling of Exceptional Conditions** is new at #10, SSRF is folded into Broken Access Control, and Security Misconfiguration moves to #2. Also run the **OWASP Top 10 for LLM Applications 2025** for any AI feature (prompt injection, excessive agency, system-prompt leakage, unbounded consumption) and the **OWASP API Security Top 10 (2023)** for APIs.
+The 2025 list replaced 2021. Notable changes: **Software Supply Chain Failures** debuts at #3, **Mishandling of Exceptional Conditions** is new at #10, SSRF is folded into Broken Access Control, and Security Misconfiguration moves to #2. Also run the **OWASP Top 10 for LLM Applications 2026** for any AI feature, the **OWASP Top 10 for Agentic Applications 2026** for agents with tools, and the **OWASP API Security Top 10 (2023)** for APIs.
 
 ##### A01: Broken Access Control (includes SSRF)
 ```markdown
@@ -157,7 +157,7 @@ db.query("SELECT * FROM users WHERE id = $1", [req.params.id]);
 npm audit --audit-level=high        # or: pnpm audit
 pip-audit                            # Python
 trivy fs --scanners vuln,secret,misconfig .
-osv-scanner scan .                   # cross-ecosystem, reachability-aware
+osv-scanner scan source -r .         # cross-ecosystem (v2 syntax)
 ```
 
 ##### A07: Authentication Failures
@@ -207,14 +207,15 @@ osv-scanner scan .                   # cross-ecosystem, reachability-aware
 **SSRF** (now folded into A01) — still test:
 ```javascript
 // SSRF vulnerable
-const response = await fetch(req.body.url);
+await fetch(req.body.url);
 
 // Safer with validation
 const allowedDomains = ['api.example.com'];
 const url = new URL(req.body.url);
-if (!allowedDomains.includes(url.hostname)) {
+if (url.protocol !== 'https:' || !allowedDomains.includes(url.hostname)) {
     throw new Error('Invalid URL');
 }
+await fetch(url, { redirect: 'error' }); // a redirect could leave the allow-list
 ```
 
 ---
@@ -334,7 +335,7 @@ const rateLimit = require('express-rate-limit');
 
 const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 5, // 5 attempts
+    limit: 5, // 5 attempts
     message: 'Too many login attempts, please try again later'
 });
 
@@ -437,19 +438,19 @@ async function getSecret(name) {
 
 ```bash
 # Dependency vulnerabilities
-npm audit --production
-pip-audit || safety check
+npm audit --omit=dev
+pip-audit || safety scan
 snyk test
 
 # Find secrets
 git secrets --scan
-gitleaks detect
-trufflehog .
+gitleaks git .
+trufflehog filesystem .
 
 # Static analysis
 semgrep --config=auto .
 bandit -r . # Python
-eslint --plugin security . # JavaScript
+npx eslint . # JavaScript, with eslint-plugin-security's recommended config
 
 # Check for common issues
 grep -r "eval\|exec\|system\|shell_exec" --include="*.py" --include="*.js" --include="*.php"
@@ -490,10 +491,10 @@ done
 ```yaml
 # GitHub Actions — Pin actions to commit SHA (not tags)
 # BAD — Tag can be moved to malicious commit
-- uses: actions/checkout@v4
+- uses: actions/checkout@v7
 
 # GOOD — Pinned to specific commit SHA
-- uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
 # Verify dependency integrity
 # npm — Use lockfile and verify signatures
@@ -502,9 +503,9 @@ npm audit signatures     # Verify package provenance
 
 # Container images — Use digest instead of tag
 # BAD
-FROM node:20-alpine
+FROM node:26-alpine
 # GOOD
-FROM node:20-alpine@sha256:abc123...
+FROM node:26-alpine@sha256:abc123...
 ```
 
 ### Zero Trust Architecture Principles

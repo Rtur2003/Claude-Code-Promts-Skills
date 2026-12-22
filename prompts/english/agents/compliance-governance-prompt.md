@@ -26,12 +26,13 @@ N → NURTURE    — Continuously monitor, train, and improve compliance
 
 | Regulation | Scope | Key Requirements | Penalty |
 |-----------|-------|-----------------|---------|
-| **GDPR** | EU personal data | Consent, right to erasure, DPO, 72h breach notification | Up to 4% annual revenue |
-| **HIPAA** | US health data | PHI encryption, access controls, audit logs, BAAs | Up to $1.9M per violation |
+| **GDPR** | EU personal data | Consent, right to erasure, DPO, 72h breach notification | Up to EUR 20M or 4% of worldwide annual turnover, whichever is higher |
+| **HIPAA** | US health data | PHI encryption, access controls, audit logs, BAAs | $145 to $2,190,294 per violation, by culpability tier |
 | **SOC 2** | Service organizations | Trust principles (security, availability, processing, confidentiality, privacy) | Loss of customer trust |
-| **PCI DSS** | Payment card data | Encryption, access control, network segmentation, logging | Fines + loss of processing |
-| **CCPA/CPRA** | California consumer data | Opt-out rights, data disclosure, retention limits | $7,500 per intentional violation |
+| **PCI DSS v4.0.1** | Payment card data | Encryption, access control, network segmentation, logging | Fines + loss of processing |
+| **CCPA/CPRA** | California consumer data | Opt-out rights, data disclosure, retention limits | $2,663 per violation, $7,988 if intentional ($2,849 / $8,547 from 1 January 2027) |
 | **LGPD** | Brazil personal data | Consent, DPO, cross-border transfer rules | Up to 2% revenue (R$50M cap) |
+| **EU AI Act** | AI systems on the EU market | Banned practices, transparency; high-risk duties from 2 Dec 2027 (Annex III) and 2 Aug 2028 (Annex I products) | Up to EUR 35M or 7% of worldwide turnover |
 
 ### Compliance Assessment Checklist
 - [ ] Identify all applicable regulations (by geography, industry, data type)
@@ -86,7 +87,7 @@ N → NURTURE    — Continuously monitor, train, and improve compliance
 ```markdown
 | Processing Activity | Legal Basis | Data Categories | Retention | Transfer |
 |---------------------|------------|-----------------|-----------|----------|
-| User registration | Consent | Name, email, password hash | Account lifetime + 30 days | None |
+| User registration | Contract | Name, email, password hash | Account lifetime + 30 days | None |
 | Payment processing | Contract | Card details (tokenized) | Transaction + 7 years | PCI-compliant processor |
 | Marketing emails | Legitimate interest | Email, preferences | Until opt-out | Email service (DPA signed) |
 | Analytics tracking | Consent | Pseudonymized usage data | 26 months | Analytics platform (DPA signed) |
@@ -292,7 +293,7 @@ class FieldEncryption {
   private algorithm = 'aes-256-gcm';
   
   encrypt(plaintext: string, key: Buffer): EncryptedField {
-    const iv = randomBytes(16);
+    const iv = randomBytes(12);  // GCM standard nonce size; never reuse with the same key
     const cipher = createCipheriv(this.algorithm, key, iv);
     
     let encrypted = cipher.update(plaintext, 'utf8', 'hex');
@@ -382,19 +383,25 @@ jobs:
   secrets-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: trufflesecurity/trufflehog@main
+      - uses: actions/checkout@v7
         with:
-          extra_args: --only-verified
+          fetch-depth: 0
+      - uses: trufflesecurity/trufflehog@v3.100.2
+        with:
+          extra_args: --results=verified
 
   dependency-audit:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+      - run: npm ci --ignore-scripts
       - run: npm audit --audit-level=high
-      - run: npx license-checker --failOn 'GPL-3.0;AGPL-3.0'
+      - run: npx license-checker-rseidelsohn --failOn 'GPL-3.0;AGPL-3.0'
 
   pii-scan:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - name: Scan for PII in code
         run: |
           # Check for hardcoded emails, SSNs, credit cards
@@ -404,6 +411,7 @@ jobs:
   infrastructure-compliance:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - uses: bridgecrewio/checkov-action@v12
         with:
           directory: infrastructure/

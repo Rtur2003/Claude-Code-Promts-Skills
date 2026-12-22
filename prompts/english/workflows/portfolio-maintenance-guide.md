@@ -22,10 +22,11 @@ Maintain a high-signal prompt portfolio that prioritizes execution outcomes over
 - [ ] Review most-used prompts and top combinations
 - [ ] Check whether prompt descriptions still match real usage
 - [ ] Update token counts if materially changed
-- [ ] Fix stale links in catalog and setup docs
+- [ ] Run [`doc-link-audit`](../../../.claude/skills/doc-link-audit/SKILL.md), [`prompt-audit`](../../../.claude/skills/prompt-audit/SKILL.md), and the routing eval; fix every finding
 
 ### Quarterly Review (Structural)
 
+- [ ] Check Claude Code and model claims against the official docs, and retired model IDs against the deprecations page
 - [ ] Reclassify all agent prompts: keep / merge / archive
 - [ ] Move archived prompts out of active catalog
 - [ ] Update README, prompt indexes, and quick-start mappings

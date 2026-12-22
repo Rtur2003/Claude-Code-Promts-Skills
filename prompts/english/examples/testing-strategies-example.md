@@ -77,11 +77,8 @@ export default defineConfig({
         statements: 80,
       },
     },
-    // Run tests sequentially (DB tests need isolation)
-    pool: 'forks',
-    poolOptions: {
-      forks: { singleFork: true },
-    },
+    // Run test files one at a time (they share one database)
+    fileParallelism: false,
   },
   resolve: {
     alias: { '@': path.resolve(__dirname, 'src') },
@@ -92,13 +89,17 @@ export default defineConfig({
 ```typescript
 // tests/setup.ts
 import { beforeAll, afterAll, afterEach } from 'vitest';
-import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@/generated/prisma/client';
 
-const prisma = new PrismaClient();
+// afterEach truncates every table: fail fast, never fall back to DATABASE_URL
+const connectionString = process.env.TEST_DATABASE_URL;
+if (!connectionString) throw new Error('TEST_DATABASE_URL is not set');
+process.env.DATABASE_URL = connectionString; // the app must use the same database
+
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 
 beforeAll(async () => {
-  // Use test database
-  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   await prisma.$connect();
 });
 
@@ -189,15 +190,14 @@ describe('OrderCalculator', () => {
     // 🐛 Bug found! Floating point issue with certain prices
     it('handles floating point precision correctly', () => {
       const result = calculateOrderTotal([
-        { productId: '1', price: 0.1, quantity: 3 },
-        { productId: '2', price: 0.2, quantity: 1 },
+        { productId: '1', price: 1.1, quantity: 3 },
       ]);
 
-      // ❌ Without fix: 0.1 * 3 + 0.2 = 0.30000000000000004 + 0.2
-      // ✅ With fix: should be exactly 0.50
-      expect(result.subtotal).toBe(0.50);
-      expect(result.tax).toBe(0.04);
-      expect(result.total).toBe(0.54);
+      // ❌ Without fix: 1.1 * 3 = 3.3000000000000003
+      // ✅ With fix: should be exactly 3.30
+      expect(result.subtotal).toBe(3.30);
+      expect(result.tax).toBe(0.26);
+      expect(result.total).toBe(3.56);
     });
 
     it('applies discount codes correctly', () => {
@@ -318,16 +318,16 @@ describe('AuthService', () => {
       expect(result.error?.code).toBe('INVALID_CREDENTIALS');
     });
 
-    it('rejects non-existent user with same timing', async () => {
+    it('hashes even for a non-existent user', async () => {
       mockUserRepo.findByEmail.mockResolvedValue(null);
+      const compare = vi.spyOn(bcrypt, 'compare');
 
-      const start = Date.now();
       const result = await authService.login('nonexistent@test.com', 'Pass123!');
-      const duration = Date.now() - start;
 
       expect(result.ok).toBe(false);
-      // Timing should be similar to valid user check (prevents user enumeration)
-      expect(duration).toBeGreaterThan(50); // bcrypt compare takes time
+      // Comparing against a dummy hash equalizes timing (prevents user enumeration);
+      // asserting the call is deterministic, asserting milliseconds is flaky
+      expect(compare).toHaveBeenCalledOnce();
     });
   });
 });
@@ -359,9 +359,10 @@ describe('AuthService', () => {
 
 ```typescript
 // tests/integration/auth.test.ts
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { app } from '@/app';
+import { generateToken } from '@/services/auth-service';
 import { createUser } from '../factories';
 
 describe('POST /api/auth/register', () => {
@@ -465,6 +466,7 @@ import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { app } from '@/app';
 import { createUser, createProduct } from '../factories';
+import { prisma } from '../setup';
 import { generateToken } from '@/services/auth-service';
 
 describe('POST /api/orders', () => {
@@ -555,7 +557,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -568,30 +570,22 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 26
           cache: npm
 
       - run: npm ci
-      - run: npx prisma migrate deploy
+      - run: npx prisma generate && npx prisma migrate deploy
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/testdb
 
+      # thresholds in vitest.config.ts fail this step below 80%
       - run: npm run test -- --coverage
         env:
           TEST_DATABASE_URL: postgresql://test:test@localhost:5432/testdb
           JWT_SECRET: test-secret-for-ci
-
-      - name: Coverage gate
-        run: |
-          COVERAGE=$(npx vitest run --coverage --reporter=json | jq '.total.lines.pct')
-          echo "Coverage: $COVERAGE%"
-          if (( $(echo "$COVERAGE < 80" | bc -l) )); then
-            echo "❌ Coverage below 80%"
-            exit 1
-          fi
 ```
 
 ### ITERATE

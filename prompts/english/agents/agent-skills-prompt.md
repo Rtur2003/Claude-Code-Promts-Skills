@@ -70,7 +70,7 @@ The directory name becomes the command (`/<name>`). Project skills load from `.c
 
 ```markdown
 ---
-description: Summarizes uncommitted changes and flags anything risky. Use when the user asks what changed, wants a commit message, or asks to review their diff.
+description: Use when the user asks what changed, wants a commit message, or asks for a review of uncommitted changes.
 ---
 
 ## Current changes
@@ -128,9 +128,9 @@ A skill that mixes both tends to do neither well. Split it.
 
 - **Keep the body under ~2,000 tokens (roughly 250 lines).** It stays in context across turns once loaded — every line is a recurring cost. Move detail to sibling files that load on demand.
 - **Be specific and opinionated.** "Use our error envelope" beats "handle errors well." A vague skill is worse than no skill — it triggers and then doesn't help.
-- State what to do, not why.
+- State what to do. Add the reason only where a reader would otherwise break the rule.
 - `SKILL.md` itself stays under 500 lines even with supporting files.
-- Read the frontmatter only when the opening `---` is the first line of the file.
+- Put the opening `---` on the first line of the file. With malformed YAML the body still loads under `/name`, but Claude cannot match the description; `claude --debug` shows the parse error.
 
 ---
 
@@ -140,23 +140,24 @@ All fields optional; `description` is the one that matters.
 
 | Field | Purpose |
 |---|---|
-| `name` | Display label in skill listings. Command still comes from the directory name (personal/project skills). |
-| `description` | What the skill does and when to use it. Claude matches this against the task. Put the key trigger first — combined `description` + `when_to_use` truncates at 1,536 chars. |
+| `name` | Name shown in the `/` menu. Defaults to the directory name; keep the two identical. |
+| `description` | When to use the skill. Claude matches this against the task. Put the key trigger first — combined `description` + `when_to_use` truncates at 1,536 chars. If omitted, the first non-empty line of the body is used. |
 | `when_to_use` | Extra trigger phrases and example requests. Appended to `description`; counts toward the cap. |
 | `argument-hint` | Autocomplete hint, e.g. `[issue-number]` or `[file] [format]`. |
 | `arguments` | Named positional args for `$name` substitution. Space-separated string or YAML list. |
 | `disable-model-invocation` | `true` = only you can invoke it (`/name`); Claude cannot auto-load it and it is hidden from Claude's context. Use for side-effecting workflows. |
 | `user-invocable` | `false` = only Claude can invoke it; hidden from the `/` menu. Use for background knowledge that is not a meaningful command. |
 | `allowed-tools` | Tools pre-approved without a prompt during the invoking turn. Grant clears on your next message. Space/comma string or YAML list. |
-| `disallowed-tools` | Tools removed from Claude's pool while the skill is active. Use for autonomous loops that must never call `AskUserQuestion`. |
-| `model` | Model for the rest of the turn (or the forked subagent's model with `context: fork`). Accepts `/model` values or `inherit`. |
+| `disallowed-tools` | Tools whose calls are denied while the skill is active. Use for autonomous loops that must never call `AskUserQuestion`. |
+| `model` | Model for the turn when **you** run the skill with `/name`; when Claude runs it, the session keeps its model. With `context: fork`, the subagent's model. Accepts `/model` values or `inherit`. |
 | `effort` | `low` / `medium` / `high` / `xhigh` / `max` while active. Overrides session effort. |
 | `context` | `fork` runs the skill in a subagent; the body becomes the subagent prompt. |
 | `agent` | Subagent type when `context: fork` is set (`Explore`, `Plan`, `general-purpose`, or a custom agent). |
 | `background` | With `context: fork`, `false` waits for the result in the invoking turn instead of backgrounding it. |
 | `hooks` | Hooks registered when the skill is invoked, kept for the session. |
 | `paths` | Globs that gate auto-activation — Claude loads the skill only when working with matching files. Same format as path-specific rules. |
-| `shell` | `bash` (default) or `powershell` for `` !`cmd` `` blocks. |
+| `shell` | `bash` or `powershell` for `` !`cmd` `` blocks. Defaults to `bash`, or to `powershell` on Windows without Git Bash. |
+| `metadata`, `license`, `compatibility` | Accepted for the Agent Skills spec and your own tooling; Claude Code does not act on them. |
 
 **Invocation matrix:**
 
@@ -166,7 +167,7 @@ All fields optional; `description` is the one that matters.
 | `disable-model-invocation: true` | Yes | No | No |
 | `user-invocable: false` | No | Yes | Yes |
 
-**Outside Claude Code** (claude.ai upload, Skills API, `package_skill.py`): only `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools` are accepted. Any other field fails packaging with a hard error. Body features like `!`cmd`` do not run there.
+**Outside Claude Code** (claude.ai upload, Skills API, `package_skill.py`): only `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools` are accepted. Any other field fails packaging with a hard error. Body features like `` !`cmd` `` do not run there.
 
 ---
 
@@ -187,7 +188,7 @@ description: Use for code review — checks style, then runs tests, then posts a
 description: Use when reviewing a pull request or diff before merge
 ```
 
-This isn't a style preference — it's an observed failure mode. A skill instructing two sequential review passes, described as "review between tasks," got exactly one pass from the model in testing: the description became a plan the model executed instead of the actual (longer, two-pass) instructions in the body. Rewording the description to name only the trigger condition — no mention of what happens once triggered — fixed it: the model then read the body and ran both passes.
+The risk is that the description becomes the plan: a skill that asks for two review passes, described as "review between tasks", invites a single pass. Name the trigger only, and check the difference with the baseline in [Phase 5](#phase-5-evaluate--prove-the-skill-works).
 
 ### Write third person, lead with the trigger
 
@@ -216,7 +217,7 @@ description: Use when tests are flaky, hang, time out, or pass/fail inconsistent
 
 ### Verify with `skill-audit`
 
-The `skill-audit` skill in this library's own `.claude/skills/` checks a description against these rules mechanically (trigger-phrase opener, workflow-summary language, length, third person) — run it after writing or editing a description rather than eyeballing it.
+The [`skill-audit`](../../../.claude/skills/skill-audit/SKILL.md) skill in this library checks a description against these rules mechanically (trigger-phrase opener, workflow-summary language, length, third person) — run it after writing or editing a description rather than eyeballing it.
 
 ---
 
@@ -241,11 +242,13 @@ Using `${CLAUDE_SKILL_DIR}` in both the body and an `allowed-tools` rule lets a 
 ---
 name: render-chart
 description: Render a chart from a CSV file
-allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/render.sh *)
+allowed-tools: Bash("${CLAUDE_SKILL_DIR}/scripts/render.sh" *)
 ---
 
-Run `${CLAUDE_SKILL_DIR}/scripts/render.sh <csv-file>` to render the chart.
+Run `"${CLAUDE_SKILL_DIR}/scripts/render.sh" <csv-file>` to render the chart.
 ```
+
+Quote the path in both places, written the same way. Without quotes the command splits when the install path contains a space.
 
 Stack skills at the start of a message: `/write-tests /fix-issue 123` loads both and passes `123` to each. Expansion stops at the first non-skill token or a forked skill.
 
@@ -356,8 +359,7 @@ Seeing a skill trigger tells you Claude found it, not that it did what you wante
 ### skill-creator plugin
 
 ```
-/plugin marketplace add anthropics/claude-plugins-official
-/plugin install skill-creator@claude-plugins-official
+/plugin install skill-creator --marketplace anthropics/claude-plugins-official
 ```
 
 Then: `evaluate my <name> skill with skill-creator`. It stores test cases in `evals/evals.json`, runs each in an isolated subagent, grades assertions, aggregates a with-vs-without benchmark, and runs blind A/B between two skill versions.

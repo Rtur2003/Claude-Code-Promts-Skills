@@ -84,7 +84,7 @@ tree -L 3 -I 'node_modules|dist|.git|__pycache__|venv'
 
 # Find public APIs
 grep -r "export" --include="*.ts" --include="*.js" src/
-grep -r "def " --include="*.py" src/ | grep -v "_"
+grep -r "def " --include="*.py" src/ | grep -v "def _"
 
 # Find configuration options
 grep -rE "(process\.env|os\.getenv|config\[)" --include="*.js" --include="*.py" .
@@ -143,7 +143,7 @@ npx project-name --help
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 24+
 - npm or yarn
 
 ### Steps

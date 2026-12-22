@@ -64,7 +64,7 @@ Contracts: publish an **OpenAPI 3.1** document for REST, an **AsyncAPI 3.x** doc
 │  ┌──────────┐  ┌──────────────────────┐ │
 │  │ REST API  │  │   GraphQL Gateway    │ │
 │  │ /auth     │  │   /graphql           │ │
-│  │ /webhooks │  │   Schema Stitching   │ │
+│  │ /webhooks │  │   Subgraphs via      │ │
 │  │ /files    │  │   Federation         │ │
 │  └──────────┘  └──────────────────────┘ │
 └─────────────────────────────────────────┘
@@ -230,6 +230,7 @@ export const createContext = ({ req }: { req: Request }) => ({
     user: createUserLoader(),
     task: createTaskLoader(),
     organization: createOrganizationLoader(),
+    tasksByUser: createTasksByUserLoader(), // object keys need a cacheKeyFn
   },
 });
 ```
@@ -240,7 +241,9 @@ export const createContext = ({ req }: { req: Request }) => ({
 const userResolvers = {
   Query: {
     me: (_parent, _args, ctx) => {
-      if (!ctx.user) throw new AuthenticationError('Not authenticated');
+      if (!ctx.user) {
+        throw new GraphQLError('Not authenticated', { extensions: { code: 'UNAUTHENTICATED' } });
+      }
       return ctx.loaders.user.load(ctx.user.id);
     },
     
@@ -285,7 +288,9 @@ const userResolvers = {
       requireRole(ctx.user, ['ADMIN']);
       
       try {
-        const user = await db.user.create({ data: input });
+        const { password, ...profile } = input;
+        const passwordHash = await argon2.hash(password); // never persist the raw input
+        const user = await db.user.create({ data: { ...profile, passwordHash } });
         return { user, errors: [] };
       } catch (error) {
         if (error.code === 'P2002') {
@@ -305,28 +310,26 @@ const userResolvers = {
 
 ### Depth & Complexity Limiting
 ```typescript
-import depthLimit from 'graphql-depth-limit';
-import { createComplexityLimitRule } from 'graphql-validation-complexity';
+import depthLimit from 'graphql-depth-limit'; // last release 2017: pin it and cover it with a test
+import { fieldExtensionsEstimator, getComplexity, simpleEstimator } from 'graphql-query-complexity';
 
 const server = new ApolloServer({
   schema,
-  validationRules: [
-    depthLimit(10),                    // Max query depth
-    createComplexityLimitRule(1000, {  // Max complexity score
-      scalarCost: 1,
-      objectCost: 2,
-      listFactor: 10,
-      introspectionListFactor: 2,
-    }),
-  ],
+  validationRules: [depthLimit(10)],   // Max query depth
   plugins: [
     {
       requestDidStart: async () => ({
         didResolveOperation: async (ctx) => {
-          // Log query complexity for monitoring
-          const complexity = calculateComplexity(ctx.document, ctx.schema);
-          ctx.metrics.queryComplexity = complexity;
-          
+          const complexity = getComplexity({
+            schema: ctx.schema,
+            query: ctx.document,
+            operationName: ctx.request.operationName,
+            variables: ctx.request.variables ?? {},
+            estimators: [fieldExtensionsEstimator(), simpleEstimator({ defaultComplexity: 1 })],
+          });
+          if (complexity > 1000) {
+            throw new GraphQLError('Query too complex', { extensions: { code: 'QUERY_TOO_COMPLEX' } });
+          }
           if (complexity > 800) {
             logger.warn('High complexity query', {
               complexity,
@@ -384,34 +387,38 @@ const rateLimitDirective = {
 
 ### Response Caching
 ```typescript
-// Apollo Server cache control
+// Apollo Server cache control (Apollo Server 6 requires an explicit scope)
 const typeDefs = `
   type Query {
-    publicPosts: [Post!]! @cacheControl(maxAge: 300)  # 5 min
+    publicPosts: [Post!]! @cacheControl(maxAge: 300, scope: PUBLIC)  # 5 min
     me: User! @cacheControl(maxAge: 0, scope: PRIVATE)
   }
 
-  type Post @cacheControl(maxAge: 60) {
+  type Post @cacheControl(maxAge: 60, scope: PUBLIC) {
     id: ID!
     title: String!
-    author: User! @cacheControl(maxAge: 30)
+    author: User! @cacheControl(maxAge: 30, scope: PUBLIC)
   }
 `;
 
-// Redis-based query result caching
+// Redis-based query result caching (hash query text + variables)
 const cachePlugin = {
   requestDidStart: async ({ request, contextValue }) => ({
     responseForOperation: async () => {
       if (request.operationName && isPublicQuery(request.operationName)) {
         const cached = await redis.get(`gql:${hashQuery(request)}`);
         if (cached) {
-          return { body: { singleResult: JSON.parse(cached) } };
+          return {
+            http: { status: undefined, headers: new HeaderMap() }, // from '@apollo/server'
+            body: { kind: 'single', singleResult: JSON.parse(cached) },
+          };
         }
       }
       return null;
     },
     willSendResponse: async ({ response }) => {
-      if (request.operationName && isPublicQuery(request.operationName)) {
+      const cacheable = response.body.kind === 'single' && !response.body.singleResult.errors;
+      if (cacheable && request.operationName && isPublicQuery(request.operationName)) {
         await redis.setex(
           `gql:${hashQuery(request)}`,
           300,
@@ -425,24 +432,21 @@ const cachePlugin = {
 
 ### Persisted Queries
 ```typescript
-// Client-side: Generate query hash at build time
-// apollo.config.js
-module.exports = {
-  client: {
-    service: 'my-api',
-    persistedQueries: {
-      automaticPersisting: true,
-      // or use a manifest
-    },
-  },
-};
+// Client build step: npx @apollo/generate-persisted-query-manifest
+import manifest from './persisted-query-manifest.json' with { type: 'json' };
+const allowed = new Set(manifest.operations.map((op) => op.id)); // SHA-256 of each query
 
-// Server-side: Accept only pre-approved queries in production
+// Server-side safelist for production (APQ is not one: any client can register any query)
 const server = new ApolloServer({
   schema,
-  persistedQueries: {
-    cache: new RedisCache({ host: process.env.REDIS_HOST }),
-  },
+  persistedQueries: false,
+  plugins: [{
+    requestDidStart: async () => ({
+      didResolveOperation: async ({ queryHash }) => {
+        if (!allowed.has(queryHash)) throw new GraphQLError('Operation not allowed');
+      },
+    }),
+  }],
 });
 ```
 
@@ -479,10 +483,10 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-// Sunset header for deprecation (RFC 8594) - use a real future date
+// Deprecation (RFC 9745, @unix-seconds) and Sunset (RFC 8594) - use real dates
 app.use('/api/v1', (req, res, next) => {
-  res.set('Sunset', 'Wed, 01 Jul 2026 00:00:00 GMT');
-  res.set('Deprecation', 'true');
+  res.set('Sunset', 'Wed, 30 Jun 2027 00:00:00 GMT');
+  res.set('Deprecation', '@1796083200'); // 2026-12-01
   res.set('Link', '</api/v2>; rel="successor-version"');
   next();
 });
@@ -613,11 +617,11 @@ import { createDocument } from 'zod-openapi';
 import { z } from 'zod';
 
 const UserSchema = z.object({
-  id: z.string().uuid().openapi({ description: 'Unique user identifier' }),
+  id: z.uuid().meta({ description: 'Unique user identifier' }),
   displayName: z.string().min(2).max(100),
-  email: z.string().email(),
+  email: z.email(),
   role: z.enum(['ADMIN', 'MEMBER', 'VIEWER']),
-}).openapi('User');
+}).meta({ id: 'User' });
 
 const document = createDocument({
   openapi: '3.1.0',
@@ -644,7 +648,7 @@ const document = createDocument({
 | Query complexity limits | 🔥🔥 | Low | Always |
 | Cursor pagination | 🔥🔥 | Low | Any list endpoint |
 | Field-level caching | 🔥 | High | Hot computed fields |
-| Schema stitching | 🔥🔥 | High | Microservices + GraphQL |
+| Federation | 🔥🔥 | High | Microservices + GraphQL |
 | CDN edge caching | 🔥🔥🔥 | Medium | Public APIs |
 
 ## Anti-Patterns to Avoid

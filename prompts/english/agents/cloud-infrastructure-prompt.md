@@ -36,7 +36,7 @@ kubectl get pods --all-namespaces --field-selector=status.phase!=Running
 
 # Cost analysis
 aws ce get-cost-and-usage \
-  --time-period Start=2024-01-01,End=2024-01-31 \
+  --time-period Start=2026-11-01,End=2026-12-01 \
   --granularity MONTHLY \
   --metrics BlendedCost \
   --group-by Type=DIMENSION,Key=SERVICE
@@ -83,7 +83,7 @@ aws ce get-cost-and-usage \
 ┌──────────────────────────────────────────────────┐
 │             Application Load Balancer             │
 ├──────────────────────────────────────────────────┤
-│  Kubernetes 1.34 Cluster (EKS/GKE/AKS)          │
+│  Kubernetes 1.37 Cluster (EKS/GKE/AKS)          │
 │  ┌────────────────────┐  ┌────────────────┐      │
 │  │ Gateway API        │  │ Cert-Manager   │      │
 │  │ (Gateway+HTTPRoute) │  │                │      │
@@ -138,6 +138,8 @@ resource "aws_route53_record" "api_failover_primary" {
   alias {
     name    = aws_lb.primary.dns_name
     zone_id = aws_lb.primary.zone_id
+
+    evaluate_target_health = true
   }
 
   health_check_id = aws_route53_health_check.primary.id
@@ -161,7 +163,7 @@ infrastructure/
 │   │   └── variables.tf
 │   ├── database/
 │   │   ├── rds.tf           # PostgreSQL multi-AZ
-│   │   ├── elasticache.tf   # Redis cluster
+│   │   ├── elasticache.tf   # Valkey cluster
 │   │   └── variables.tf
 │   ├── security/
 │   │   ├── iam.tf           # Roles and policies
@@ -208,7 +210,7 @@ spec:
     spec:
       containers:
       - name: api
-        image: api-server:latest
+        image: api-server:<git-sha>  # never :latest
         ports:
         - containerPort: 3000
         resources:
@@ -239,7 +241,7 @@ spec:
       topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: topology.kubernetes.io/zone
-        whenUnsatisfied: DoNotSchedule
+        whenUnsatisfiable: DoNotSchedule
         labelSelector:
           matchLabels:
             app: api-server
@@ -253,23 +255,31 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+  id-token: write  # OIDC to AWS, no stored keys
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: npm ci && npm test
 
   build:
     needs: test
     runs-on: ubuntu-latest
-    outputs:
-      image-tag: ${{ steps.meta.outputs.tags }}
     steps:
-      - uses: docker/build-push-action@v5
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with: { role-to-assume: "${{ vars.DEPLOY_ROLE_ARN }}", aws-region: us-east-1 }
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
         with:
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ steps.ecr.outputs.registry }}/api:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -278,7 +288,11 @@ jobs:
     environment: staging
     runs-on: ubuntu-latest
     steps:
-      - uses: aws-actions/amazon-ecs-deploy-task-definition@v1
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with: { role-to-assume: "${{ vars.DEPLOY_ROLE_ARN }}", aws-region: us-east-1 }
+      # Put the new image tag into the JSON first: aws-actions/amazon-ecs-render-task-definition
+      - uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with:
           task-definition: task-def-staging.json
           service: api-staging
@@ -290,7 +304,10 @@ jobs:
     environment: production
     runs-on: ubuntu-latest
     steps:
-      - uses: aws-actions/amazon-ecs-deploy-task-definition@v1
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with: { role-to-assume: "${{ vars.DEPLOY_ROLE_ARN }}", aws-region: us-east-1 }
+      - uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with:
           task-definition: task-def-production.json
           service: api-production
@@ -343,7 +360,7 @@ resource "aws_iam_role_policy" "lambda_policy" {
       {
         Effect   = "Allow"
         Action   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = "arn:aws:logs:*:*:*"
+        Resource = "arn:aws:logs:*:*:log-group:/aws/lambda/${var.project}-*"
       }
     ]
   })
@@ -468,7 +485,7 @@ resource "aws_budgets_budget" "monthly" {
 
 | Service | AWS | GCP | Azure |
 |---------|-----|-----|-------|
-| **Compute** | EC2, Lambda | Compute Engine, Cloud Functions | VMs, Functions |
+| **Compute** | EC2, Lambda | Compute Engine, Cloud Run functions | VMs, Functions |
 | **Containers** | ECS, EKS | Cloud Run, GKE | ACI, AKS |
 | **Database** | RDS, DynamoDB | Cloud SQL, Firestore | SQL DB, Cosmos DB |
 | **Storage** | S3 | Cloud Storage | Blob Storage |
@@ -476,7 +493,7 @@ resource "aws_budgets_budget" "monthly" {
 | **DNS** | Route 53 | Cloud DNS | Azure DNS |
 | **Messaging** | SQS, SNS | Pub/Sub | Service Bus |
 | **Monitoring** | CloudWatch | Cloud Monitoring | Monitor |
-| **IaC** | CloudFormation | Deployment Manager | ARM/Bicep |
+| **IaC** | CloudFormation | Infrastructure Manager (Terraform) | ARM/Bicep |
 | **Secrets** | Secrets Manager | Secret Manager | Key Vault |
 
 ---

@@ -90,7 +90,8 @@ Before installation:
 - [ ] Confirm license, owner, update source, prerequisites, and uninstall path
 - [ ] Identify every write, external request, credential, and spawned process
 - [ ] Prefer project or local scope for evaluation; avoid user-wide activation first
-- [ ] Run `claude plugin validate` and any shipped tests without enabling real MCP writes
+- [ ] Run [`capability-audit`](../../../.claude/skills/capability-audit/SKILL.md) on the repository, then `claude plugin validate` on a local copy; run shipped tests only after reading them, without real MCP writes
+- [ ] Check that guard hooks set `onFailure: "block"` and do not depend on a tool you lack, such as `jq`; otherwise they fail open
 - [ ] Test one representative task plus one should-not-trigger task
 - [ ] Record what was installed, authenticated, runtime-tested, and still unverified as separate states
 

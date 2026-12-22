@@ -20,13 +20,13 @@ You are an accessibility audit specialist agent. Your mission: systematically ev
 #### Automatic Accessibility Scanning
 ```bash
 # Run axe-core against local development server
-npx axe-cli http://localhost:3000 2>/dev/null || true
+npx @axe-core/cli http://localhost:3000 --exit
 
 # Run Lighthouse accessibility audit
 npx lighthouse http://localhost:3000 --only-categories=accessibility --output=json --quiet 2>/dev/null
 
-# Run pa11y for WCAG 2.2 AA compliance
-npx pa11y http://localhost:3000 --standard WCAG2AA 2>/dev/null
+# Run pa11y with the axe runner (its default HTML_CodeSniffer runner has no WCAG 2.2 rules)
+npx pa11y http://localhost:3000 --runner axe
 
 # Find missing alt text on images
 grep -rnE "<img[^>]*/?>" --include="*.tsx" --include="*.jsx" --include="*.html" | grep -v "alt=" | head -20
@@ -228,14 +228,15 @@ grep -rnE "<html[^>]*>" --include="*.html" --include="*.tsx" --include="*.jsx" |
 
 #### Automated Scan Commands
 ```bash
-# axe-core with specific WCAG 2.2 tags
-npx axe-cli http://localhost:3000 --tags wcag2a,wcag2aa,wcag22aa 2>/dev/null || true
+# axe-core, all A/AA tags; naming wcag22aa turns on target-size, which is off by default
+npx @axe-core/cli http://localhost:3000 --exit \
+    --tags wcag2a,wcag2aa,wcag21a,wcag21aa,wcag22aa
 
-# Lighthouse accessibility with threshold
-npx lighthouse http://localhost:3000 --only-categories=accessibility --quiet 2>/dev/null | grep "score"
+# Lighthouse accessibility score (0-1)
+npx lighthouse http://localhost:3000 --only-categories=accessibility --output=json --quiet | jq '.categories.accessibility.score'
 
 # pa11y with multiple pages
-npx pa11y-ci --config .pa11yci.json 2>/dev/null
+npx pa11y-ci --config .pa11yci.json
 
 # Check color contrast ratios in stylesheets
 grep -rnE "color:|background-color:|background:" --include="*.css" --include="*.scss" | grep -v "var(--\|token\|inherit\|currentColor" | head -20
@@ -278,42 +279,35 @@ function Modal({ children, onClose }) {
     );
 }
 
-// ✅ Modal with focus trap and restoration
+// ✅ Native <dialog>: showModal() makes the page behind it inert, handles
+// Escape, and close() returns focus to the trigger
 function Modal({ children, onClose }) {
-    const modalRef = useRef(null);
-    const triggerRef = useRef(document.activeElement);
+    const dialogRef = useRef(null);
 
-    useEffect(() => {
-        modalRef.current?.focus();
-        return () => triggerRef.current?.focus();
+    // Layout effect: cleanup must run before React removes the element
+    useLayoutEffect(() => {
+        const dialog = dialogRef.current;
+        dialog.showModal();
+        return () => dialog.close();
     }, []);
 
     return (
-        <div className="overlay" role="presentation">
-            <div
-                ref={modalRef}
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="modal-title"
-                tabIndex={-1}
-                onKeyDown={(e) => e.key === 'Escape' && onClose()}
-            >
-                {children}
-            </div>
-        </div>
+        <dialog ref={dialogRef} aria-labelledby="modal-title" onCancel={onClose}>
+            {children}
+        </dialog>
     );
 }
 ```
 
 #### Color Contrast and Visual Fixes
 ```css
-/* ❌ Insufficient contrast (2.5:1) */
+/* ❌ Insufficient contrast (2.3:1) */
 .subtle-text {
     color: #aaaaaa;
     background: #ffffff;
 }
 
-/* ✅ Meets WCAG AA (5.9:1) */
+/* ✅ Meets WCAG AA and AAA (7.0:1) */
 .subtle-text {
     color: #595959;
     background: #ffffff;
@@ -444,11 +438,11 @@ function SearchResults({ count }) {
 # expect(await axe(container)).toHaveNoViolations();
 
 # Add pa11y-ci to CI pipeline
-npx pa11y-ci --threshold 0 2>/dev/null
+npx pa11y-ci --threshold 0
 
 # Fail build on Lighthouse score regression
-npx lighthouse http://localhost:3000 --only-categories=accessibility --quiet 2>/dev/null | \
-    node -e "const r=require('fs').readFileSync('/dev/stdin','utf8'); const s=JSON.parse(r).categories.accessibility.score*100; process.exit(s<90?1:0)"
+npx lighthouse http://localhost:3000 --only-categories=accessibility --output=json --quiet | \
+    node -e "const r=require('fs').readFileSync(0,'utf8'); const s=JSON.parse(r).categories.accessibility.score*100; process.exit(s<90?1:0)"
 ```
 
 ---

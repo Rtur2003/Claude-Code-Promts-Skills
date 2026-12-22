@@ -24,7 +24,7 @@ You need to build a full-stack todo application with user authentication using N
 ## Analysis Summary
 
 **Problem**: Build a full-stack todo app with authentication
-**Stack**: Next.js 16 (App Router), tRPC v11, Prisma 7, PostgreSQL 18, Auth.js
+**Stack**: Next.js 16 (App Router), tRPC v11, Prisma 7, PostgreSQL 18, NextAuth.js v4
 **Key Files**:
 - prisma/schema.prisma
 - src/server/routers/todo.ts
@@ -58,7 +58,7 @@ You need to build a full-stack todo application with user authentication using N
 #### Iteration 3: Authentication
 - [ ] Integrate NextAuth.js with credentials provider
 - [ ] Add auth middleware to tRPC procedures
-- [ ] Protect routes with Next.js middleware
+- [ ] Protect routes with `proxy.ts` (formerly middleware)
 
 #### Iteration 4: Polish
 - [ ] Add error boundaries and loading states
@@ -73,12 +73,12 @@ You need to build a full-stack todo application with user authentication using N
 ```prisma
 // prisma/schema.prisma
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider = "postgresql" // Prisma 7 reads the URL from prisma.config.ts
 }
 
 model User {
@@ -102,6 +102,21 @@ model Todo {
 
   @@index([userId])
 }
+```
+
+```typescript
+// prisma.config.ts
+import 'dotenv/config';
+import { defineConfig, env } from 'prisma/config';
+
+export default defineConfig({ datasource: { url: env('DATABASE_URL') } });
+
+// src/lib/prisma.ts — Prisma 7 requires a driver adapter
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@/generated/prisma/client';
+
+const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+export const prisma = new PrismaClient({ adapter });
 ```
 
 #### tRPC Setup
@@ -135,6 +150,7 @@ export const protectedProcedure = t.procedure.use(async ({ next }) => {
 
 ```typescript
 // src/server/routers/todo.ts
+import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { router, protectedProcedure } from '../trpc';
 
@@ -257,6 +273,7 @@ export function TodoForm() {
         <form onSubmit={handleSubmit(onSubmit)} className="flex gap-2">
             <input
                 {...register('title')}
+                aria-label="New todo"
                 placeholder="What needs to be done?"
                 className="flex-1 rounded-lg border px-4 py-2"
                 disabled={createTodo.isPending}
@@ -269,7 +286,7 @@ export function TodoForm() {
                 {createTodo.isPending ? 'Adding...' : 'Add'}
             </button>
             {errors.title && (
-                <p className="text-sm text-red-500">{errors.title.message}</p>
+                <p role="alert" className="text-sm text-red-600">{errors.title.message}</p>
             )}
         </form>
     );
@@ -327,6 +344,7 @@ export function TodoList() {
                 <li key={todo.id} className="flex items-center gap-3 rounded-lg border p-3">
                     <input
                         type="checkbox"
+                        aria-label={`Mark "${todo.title}" as done`}
                         checked={todo.completed}
                         onChange={() => toggleTodo.mutate({ id: todo.id })}
                         className="h-5 w-5"
@@ -336,7 +354,8 @@ export function TodoList() {
                     </span>
                     <button
                         onClick={() => deleteTodo.mutate({ id: todo.id })}
-                        className="text-red-500 hover:text-red-700"
+                        aria-label={`Delete "${todo.title}"`}
+                        className="text-red-600 hover:text-red-700"
                     >
                         Delete
                     </button>
@@ -423,12 +442,13 @@ export const authOptions: NextAuthOptions = {
 #### Route Protection Middleware
 
 ```typescript
-// src/middleware.ts
-export { default } from 'next-auth/middleware';
+// src/proxy.ts
+import { withAuth } from 'next-auth/middleware';
 
-export const config = {
-    matcher: ['/dashboard/:path*', '/api/trpc/:path*'],
-};
+export default withAuth({ pages: { signIn: '/login' } }); // must match authOptions
+
+// Pages only: protectedProcedure already returns 401 for API calls
+export const config = { matcher: ['/dashboard/:path*'] };
 ```
 
 ### Step 4: ITERATE
@@ -436,7 +456,7 @@ export const config = {
 ✓ Login/register flow working end-to-end
 ✓ Protected routes redirect to login
 ✓ tRPC procedures reject unauthenticated requests
-⚠ Missing rate limiting on login → Added next-rate-limit
+⚠ Missing rate limiting on login → Added rate-limiter-flexible
 ```
 
 ---

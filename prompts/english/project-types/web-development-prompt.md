@@ -25,7 +25,7 @@ First, internalize the [Foundation Prompt](../base/claude-foundation-prompt.md) 
 When analyzing web projects:
 - **Framework & Libraries**: Identify React, Vue, Angular, or other frameworks
 - **State Management**: Understand Redux, MobX, Context API, or other solutions
-- **Build Tools**: Check Webpack, Vite, Parcel configurations
+- **Build Tools**: Check Vite, Turbopack, Rspack, or legacy Webpack configurations
 - **Styling Approach**: CSS-in-JS, Tailwind, Sass, CSS Modules, etc.
 - **Routing**: Client-side, server-side, or hybrid routing
 - **API Integration**: REST, GraphQL, WebSocket patterns
@@ -42,7 +42,7 @@ Plan with web considerations:
 - **Asset Optimization**: Image formats, lazy loading, code splitting
 - **Caching Strategy**: Service workers, CDN, browser caching
 - **Security Measures**: XSS prevention, CSRF tokens, CSP headers
-- **Testing Strategy**: Unit (Jest), integration (Testing Library), E2E (Playwright/Cypress)
+- **Testing Strategy**: Unit (Vitest), integration (Testing Library), E2E (Playwright)
 
 ## Web-Specific Quality Standards
 
@@ -140,7 +140,7 @@ npm test
 ### Pre-Commit Checklist
 - [ ] No debug console.log() statements left in production code
 - [ ] No commented-out code blocks
-- [ ] PropTypes/TypeScript errors resolved
+- [ ] `tsc --noEmit` passes
 - [ ] Linting passes (ESLint)
 - [ ] Formatting applied (Prettier)
 - [ ] Tests passing
@@ -190,50 +190,33 @@ Closes #42
 ## Common Web Patterns
 
 ### Component Structure
-```javascript
-// Import dependencies
-import React, { useState, useEffect } from 'react';
-import PropTypes from 'prop-types';
-import styles from './Component.module.css';
+```tsx
+import { useEffect, useState } from 'react';
+import styles from './SearchBox.module.css';
 
-// Component definition
-const Component = ({ prop1, prop2 }) => {
-  // Hooks
-  const [state, setState] = useState(null);
-  
-  // Effects
+// React 19 ignores propTypes and defaultProps on function components:
+// type the props and use default parameter values instead
+interface SearchBoxProps {
+  onSearch: (query: string) => void;
+  delayMs?: number;
+}
+
+export function SearchBox({ onSearch, delayMs = 300 }: SearchBoxProps) {
+  const [query, setQuery] = useState('');
+
+  // Effect with cleanup: cancel the pending search on every change
   useEffect(() => {
-    // Side effects
-    return () => {
-      // Cleanup
-    };
-  }, [dependencies]);
-  
-  // Event handlers
-  const handleEvent = () => {
-    // Logic
-  };
-  
-  // Render
+    const timer = setTimeout(() => onSearch(query), delayMs);
+    return () => clearTimeout(timer);
+  }, [query, delayMs, onSearch]);
+
   return (
-    <div className={styles.container}>
-      {/* JSX */}
-    </div>
+    <label className={styles.container}>
+      Search
+      <input value={query} onChange={(e) => setQuery(e.target.value)} />
+    </label>
   );
-};
-
-// PropTypes
-Component.propTypes = {
-  prop1: PropTypes.string.isRequired,
-  prop2: PropTypes.number,
-};
-
-// Default props
-Component.defaultProps = {
-  prop2: 0,
-};
-
-export default Component;
+}
 ```
 
 ### Error Handling
@@ -309,9 +292,11 @@ Always consider:
 # Install Wrangler
 npm install -D wrangler
 
-# Authenticate and initialize
+# Scaffold a new project (or add wrangler.jsonc to an existing one)
+npm create cloudflare@latest
+
+# Authenticate
 npx wrangler login
-npx wrangler init
 
 # Validate configuration
 npx wrangler deploy --dry-run
@@ -321,7 +306,7 @@ npx wrangler deploy
 ```
 
 Cloudflare release checklist:
-- [ ] `wrangler.toml` matches environment and route bindings
+- [ ] `wrangler.jsonc` (recommended over `wrangler.toml`) matches environment and route bindings
 - [ ] Secrets configured with `wrangler secret put` (no plaintext in repo)
 - [ ] KV/R2/D1 bindings validated in staging/preview first
 - [ ] Preview deployment verified before production promotion
@@ -340,24 +325,24 @@ For complex web delivery:
 
 Verify current versions before pinning — the web ecosystem moves fast.
 
-### Recommended stack (September 2026)
+### Recommended stack (December 2026)
 
 | Category | Choice | Notes |
 |----------|--------|-------|
-| **Framework** | Next.js 16 (App Router) / Nuxt 4 / SvelteKit 2 / Astro 7 | Turbopack is the default bundler in Next 16; middleware is now `proxy.ts` |
-| **React** | React 19.2 | Actions, `use()`, `useOptimistic`, `ref` as prop, `<Activity>`, `useEffectEvent`. React Compiler 1.0 is opt-in |
-| **Angular** | Angular 21+ | Zoneless stable, signals stable (`signal`/`computed`/`resource`/`httpResource`), standalone default |
-| **Vue** | Vue 3.6 + Nuxt 4 | Vapor Mode (no vDOM) is beta, not the default yet |
+| **Framework** | Next.js 16.5 (App Router) / Nuxt 4 / SvelteKit 3 / Astro 7 | Turbopack is the default bundler; middleware is now `proxy.ts`; new apps enable Cache Components by default since 16.4 |
+| **React** | React 19.3 | Actions, `use()`, `useOptimistic`, `ref` as prop, `<Activity>`, `useEffectEvent`, View Transitions. React Compiler 1.0 is opt-in |
+| **Angular** | Angular 22 | Zoneless default since v21; `resource`/`httpResource` stable since v22; standalone default |
+| **Vue** | Vue 3.5 + Nuxt 4 | 3.6 with Vapor Mode (no vDOM) is a release candidate; do not ship it to production yet |
 | **Build tool** | Vite 8 (Rolldown + Oxc) | Single Rust bundler replacing esbuild + Rollup. Rspack to migrate a Webpack codebase; Webpack is not recommended for new projects |
 | **Styling** | Tailwind v4 + shadcn/ui | CSS-first config via `@theme`; container queries, `:has()`, nesting are Baseline Widely Available |
 | **State** | TanStack Query v5 (server state) + Zustand (client state) | Redux Toolkit for large apps needing strict conventions; Jotai for atomic state |
 | **Data fetching** | TanStack Query v5 / native `fetch` in Server Components | |
 | **Forms** | React Hook Form + Zod, or React 19 Actions | |
 | **Animation** | Motion (Framer Motion) / GSAP / View Transitions API | |
-| **Testing** | Vitest 4 (Browser Mode for components — real Chromium/Firefox/Safari, not jsdom) + Playwright (E2E) | Playwright is the default E2E choice |
-| **Component dev** | Storybook 9 | |
-| **Type safety** | TypeScript 7 (native Go compiler) + Zod | `valibot` (tree-shakes to <1KB) or `arktype` (TS-syntax schemas, fastest validator) when Zod's bundle size or ergonomics bite |
-| **Linting** | ESLint 9 flat config | Add `oxlint` (Rust, 50–100x faster) for the CI fast path; keep ESLint for custom-rule plugins |
+| **Testing** | Vitest 5 (Browser Mode for components — real Chromium/Firefox/Safari, not jsdom) + Playwright (E2E) | Playwright is the default E2E choice |
+| **Component dev** | Storybook 11 | |
+| **Type safety** | TypeScript 7.1 (native Go compiler) + Zod 4 | typescript-eslint still needs TypeScript 6: alias `typescript` to `@typescript/typescript6` for it. `zod/mini` or `valibot` when bundle size bites; `arktype` for TS-syntax schemas |
+| **Linting** | ESLint 10 (flat config only) | v9 is end-of-life. Add `oxlint` (Rust, 50–100x faster) for the CI fast path; its ESLint-plugin support is alpha, so keep ESLint for custom rules |
 | **Atomic CSS alt** | UnoCSS | On-demand engine, ~10ms hot reload regardless of project size; Tailwind-compatible presets — pick it over Tailwind when dev build speed dominates |
 
 ### Paradigm shifts still worth stating
@@ -368,7 +353,7 @@ Redux + thunks          -> Zustand + TanStack Query
 Axios everywhere        -> TanStack Query + native fetch
 CSS-in-JS runtime       -> Tailwind v4 / CSS Modules / native nesting
 Webpack config          -> Vite 8 (or Rspack for a migration)
-Jest                    -> Vitest 4
+Jest                    -> Vitest 5
 Cypress                 -> Playwright (+ Vitest Browser Mode for components)
 Moment.js               -> date-fns / dayjs / Temporal (where supported)
 PropTypes               -> TypeScript
@@ -459,7 +444,7 @@ Bundle size:
   alt="Descriptive alt text"
   width={1200}
   height={600}
-  priority          /* Above-the-fold: disable lazy loading */
+  preload           /* LCP image only; replaces `priority`, deprecated in Next 16 */
   sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
 />
 

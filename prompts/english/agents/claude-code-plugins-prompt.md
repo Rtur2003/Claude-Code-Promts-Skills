@@ -85,10 +85,21 @@ my-plugin/
 
 | Field | Purpose |
 |---|---|
-| `name` | Unique id and skill namespace. Skills become `/acme-tools:review`. |
+| `name` | Unique id and skill namespace. Skills become `/acme-tools:review`. `claude plugin validate` rejects names that start with `claude-`, `anthropic-`, `anthropics-`, or `cc-plugin-`. |
 | `description` | Shown in the plugin manager. |
 | `version` | If set, users receive updates only when you bump it. If omitted, version falls back to the source. |
 | `author`, `homepage`, `repository`, `license` | Optional; attribution and discovery. |
+| `skills` | Extra skill directories, **added** to the default `skills/` scan. |
+| `agents` | Agent `.md` files, listed one by one (a directory is not accepted). **Replaces** the default `agents/` scan. |
+| `userConfig` | Values Claude Code asks the user for on enable. Hooks read them as `CLAUDE_PLUGIN_OPTION_<KEY>`; set `"sensitive": true` for tokens. |
+
+```json
+"userConfig": {
+  "strict_mode": { "type": "boolean", "title": "Strict mode", "description": "Block instead of warn.", "default": false }
+}
+```
+
+Component paths start with `./`. Leave behavior that could surprise people off by default and behind a `userConfig` option.
 
 A plugin that ships exactly one skill can put `SKILL.md` at the plugin root and use its frontmatter `name` for the command.
 
@@ -99,16 +110,16 @@ A plugin that ships exactly one skill can put `SKILL.md` at the plugin root and 
 | Component | File | Notes |
 |---|---|---|
 | **Skills** | `skills/<name>/SKILL.md` | Namespaced `/plugin:name`. Model-invoked by default. Full authoring: [agent-skills-prompt](agent-skills-prompt.md). |
-| **Subagents** | `agents/<name>.md` | Same frontmatter as project agents. Overridden by same-named project/user agents. See [multi-agent-orchestration-prompt](multi-agent-orchestration-prompt.md). |
-| **Hooks** | `hooks/hooks.json` | Same schema as the `hooks` object in `settings.json`. Command receives hook JSON on stdin. See [hooks-automation-prompt](hooks-automation-prompt.md). |
+| **Subagents** | `agents/<name>.md` | Same frontmatter as project agents, but `permissionMode`, `hooks`, `mcpServers`, and `initialPrompt` are ignored. Overridden by same-named project/user agents. See [multi-agent-orchestration-prompt](multi-agent-orchestration-prompt.md). |
+| **Hooks** | `hooks/hooks.json` | A top-level `hooks` object, same schema as in `settings.json`. Command receives hook JSON on stdin. See [hooks-automation-prompt](hooks-automation-prompt.md). |
 | **MCP servers** | `.mcp.json` | Same entry shape as project `.mcp.json`. `${CLAUDE_PLUGIN_ROOT}` resolves to the install dir. See [mcp-integration-prompt](mcp-integration-prompt.md). |
 | **LSP servers** | `.lsp.json` | Code intelligence. Users need the language-server binary installed. Prefer the official pre-built LSP plugins for common languages. |
-| **Monitors** | `monitors/monitors.json` | Background watchers; each stdout line is delivered to Claude as a notification. Started automatically when the plugin is active. |
+| **Monitors** | `monitors/monitors.json` | Background watchers; each stdout line is delivered to Claude as a notification. Start with the plugin, except in `-p` runs. For another path, set `experimental.monitors` in the manifest. |
 | **Executables** | `bin/` | Added to the Bash tool's `PATH` while the plugin is enabled. Not allowed in plugins distributed through claude.ai org settings. |
 | **Default settings** | `settings.json` | Only `agent` (activate a plugin agent as the main thread) and `subagentStatusLine` keys are honored. |
 | **Workflows** | `workflows/` | Dynamic-workflow scripts, namespaced `/plugin:workflow-name`. |
 
-Variables inside plugin skills: `${CLAUDE_PLUGIN_ROOT}` (install dir), `${CLAUDE_PLUGIN_DATA}` (persistent data dir that survives updates).
+Variables inside plugin skills: `${CLAUDE_PLUGIN_ROOT}` (install dir), `${CLAUDE_PLUGIN_DATA}` (persistent data dir that survives updates). A `CLAUDE.md` at the plugin root is not loaded; ship context as a skill.
 
 ### hooks.json example
 
@@ -119,13 +130,15 @@ Variables inside plugin skills: `${CLAUDE_PLUGIN_ROOT}` (install dir), `${CLAUDE
       {
         "matcher": "Write|Edit",
         "hooks": [
-          { "type": "command", "command": "jq -r '.tool_input.file_path' | xargs npm run lint:fix" }
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/lint.sh\"", "timeout": 60 }
         ]
       }
     ]
   }
 }
 ```
+
+Quote `${CLAUDE_PLUGIN_ROOT}`: an unquoted path breaks for every user whose home folder contains a space. The script reads the file path from the JSON on stdin; do not assume `jq` is installed.
 
 ---
 
@@ -179,15 +192,19 @@ claude plugin eval ./my-plugin --runs 1 --max-cost-usd 1 --no-publish
 }
 ```
 
-When the marketplace repository root is also the plugin root, `"source": "."` is valid. Relative sources work when users add the repository or a local directory as the marketplace; they do not work when users add only a direct URL to `marketplace.json`, because Claude Code downloads that one file without the relative plugin contents.
+When the marketplace repository root is also the plugin root, use `"source": "./"`. Relative sources work when users add the repository or a local directory as the marketplace; they do not work when users add only a direct URL to `marketplace.json`, because Claude Code downloads that one file without the relative plugin contents.
 
 ```bash
-claude plugin marketplace add acme/claude-plugins        # GitHub or GitLab owner/repo
-/plugin install acme-tools@acme
-/plugin uninstall acme-tools@acme
+claude plugin install acme-tools --marketplace acme/claude-plugins   # one step, Claude Code 2.1.275+
+
+claude plugin marketplace add acme/claude-plugins                    # or add first, then install
+claude plugin install acme-tools@acme
+claude plugin uninstall acme-tools@acme
 ```
 
-Settings: `additionalMarketplaces` (register extra ones), `allowedMarketplaces` (restrict to a list), `blockedMarketplaces` (policy deny). Private repos work — the marketplace clones with your git credentials. Add `enabledPlugins` to `.claude/settings.json` so a repo declares its plugins for everyone (including cloud sessions).
+`owner/repo` means GitHub. For GitLab or another host, give the full repository URL.
+
+Settings: `extraKnownMarketplaces` (register extra ones; alias `additionalMarketplaces`), `strictKnownMarketplaces` (restrict to a list; alias `allowedMarketplaces`), `blockedMarketplaces` (policy deny). Private repos work — the marketplace clones with your git credentials. Add `"enabledPlugins": { "acme-tools@acme": true }` to `.claude/settings.json` so a repo declares its plugins for everyone (including cloud sessions).
 
 ### Public marketplaces
 
@@ -207,26 +224,26 @@ The official marketplace is curated separately; the submission form does not add
 - Set `version` in `plugin.json`. Users receive an update only when you bump it.
 - Semantic versioning: patch for fixes, minor for new components, major for breaking changes to a skill's interface.
 - Ship a `README.md` with install and usage instructions.
-- `plugin-dependencies` lets you declare version constraints on other plugins your plugin needs.
+- `dependencies` lists other plugins yours needs, with optional version constraints.
+- To rename a plugin, change its `name` and add `"renames": { "old-name": "new-name" }` to `marketplace.json`, so existing installs follow. Map to `null` for a plugin you removed.
+- Most third-party marketplaces do not auto-update by default. Tell users to run `claude plugin update <plugin>@<marketplace>`.
 
 ---
 
 ## Worked example: this repository
 
-This library ships as an installable plugin: [`.claude-plugin/plugin.json`](../../../.claude-plugin/plugin.json) points `skills` at the existing `.claude/skills/` directory (so the zero-config "clone and `/find-prompt` just works" path keeps working) and `hooks` at [`hooks/hooks.json`](../../../hooks/hooks.json). [`.claude-plugin/marketplace.json`](../../../.claude-plugin/marketplace.json) exposes the repository-root plugin with `"source": "."`, while `plugin-evals/` contains native trigger cases selected through the manifest's `experimental.evals` field.
+This library ships as an installable plugin: [`.claude-plugin/plugin.json`](../../../.claude-plugin/plugin.json) points `skills` at the existing `.claude/skills/` directory (so a plain clone works too), lists three `.claude/agents/*.md` files, and offers an opt-in `proof_gate` through `userConfig`. [`hooks/hooks.json`](../../../hooks/hooks.json) loads from its default place. [`.claude-plugin/marketplace.json`](../../../.claude-plugin/marketplace.json) exposes the repository root with `"source": "./"` and uses `renames`, because the plugin's first name, `claude-code-prompts`, turned out to be reserved. `plugin-evals/` holds native trigger cases, selected through `experimental.evals`.
 
 ```bash
 claude --plugin-dir /path/to/Claude-Code-Promts    # load it for one session
-claude plugin validate /path/to/Claude-Code-Promts/.claude-plugin/plugin.json
-claude plugin validate /path/to/Claude-Code-Promts/.claude-plugin/marketplace.json
+claude plugin validate /path/to/Claude-Code-Promts # checks the marketplace, manifest, hooks, skills, and agents
 claude plugin eval /path/to/Claude-Code-Promts --runs 1 --no-publish  # real model calls
 ```
 
-Persistent marketplace installation:
+Persistent installation:
 
 ```text
-/plugin marketplace add Rtur2003/Claude-Code-Promts-Skills
-/plugin install claude-code-prompts@claude-code-prompts
+/plugin install apei --marketplace Rtur2003/Claude-Code-Promts-Skills
 ```
 
 ---

@@ -190,7 +190,7 @@ Allowed `type` values: `feat`, `fix`, `refactor`, `test`, `docs`, `perf`, `chore
 ### 4) Verify
 ```bash
 # Re-run failing test first, then broader suite
-npm test -- --testPathPattern="<failed_test>"
+npm test -- <test_file>   # Jest and Vitest both accept a path filter
 pytest <test_file>::<test_function>
 
 npm test && npm run lint
@@ -218,12 +218,12 @@ Common recommendation patterns:
 | Raw fetch calls across UI | TanStack Query |
 | Manual form validation | React Hook Form + Zod |
 | Raw SQL strings in app code | Prisma or Drizzle ORM |
-| Complex UI motion requirements | Framer Motion or GSAP |
+| Complex UI motion requirements | Motion (formerly Framer Motion) or GSAP |
 
 Specificity example:
 ```markdown
 **Scenario**: "I need smooth animations in my React app"
-**Default**: Framer Motion (layout animations + gestures)
+**Default**: Motion (layout animations + gestures)
 **Alternative 1**: Auto Animate (zero-config transitions)
 **Alternative 2**: GSAP (complex timeline choreography)
 ```
@@ -299,6 +299,8 @@ When the task involves Claude Code itself, load the matching prompt instead of g
 - Hooks -> `hooks-automation-prompt.md`
 - CLAUDE.md / rules / settings / permissions -> `claude-code-workflow-prompt.md`
 - Model / effort choice -> `../workflows/model-selection-guide.md`
+- Claiming that work is done or passing -> [prove-done](../../../.claude/skills/prove-done/SKILL.md) skill
+- Tests or CI that went green after an edit -> [diff-integrity](../../../.claude/skills/diff-integrity/SKILL.md) skill
 
 ---
 

@@ -40,17 +40,17 @@ When choosing tools for any task:
 
 ## Frontend — Modern Stack Recommendations
 
-> Baselines (September 2026): React 19.2 (Compiler 1.0 opt-in), Next.js 16 (Turbopack default), Vite 8 (Rolldown), Tailwind v4 (`@theme`), TypeScript 7. Verify current versions before pinning.
+> Baselines (December 2026): React 19.3 (Compiler 1.0 opt-in), Next.js 16.5 (Turbopack default), Vite 8 (Rolldown), Tailwind v4 (`@theme`), TypeScript 7.1. Verify current versions before pinning.
 
 ### Animation Libraries
 
 | Library | Best For | Why It's Great |
 |---------|----------|----------------|
 | **Motion** (formerly Framer Motion) | React animations | Declarative API, layout animations, gestures, exit animations; `motion/react` import |
-| **Motion One** | Framework-agnostic | Tiny (~3KB), Web Animations API, performant |
+| **Motion mini `animate()`** | Framework-agnostic | From 3.2KB, Web Animations API; same `motion` package |
 | **Auto Animate** | Automatic transitions | Zero-config, add to any parent element, works with any framework |
 | **GSAP** | Complex timelines | Industry standard, ScrollTrigger, incredible performance; free for commercial use since 2025 |
-| **Native View Transitions API** | Route/state transitions | Baseline in current browsers, no library for cross-document/SPA transitions |
+| **Native View Transitions API** | Route/state transitions | Same-document (SPA) transitions are Baseline since October 2025; treat cross-document ones as progressive enhancement |
 | **Lottie** | After Effects animations | Designer-friendly, JSON-based, small file size |
 | **Rive** | Interactive animations | State machines, runtime control, cross-platform |
 
@@ -82,13 +82,13 @@ function TodoList() {
 
 | Library | Framework | Why Choose It |
 |---------|-----------|---------------|
-| **shadcn/ui** | React | Copy-paste components, fully customizable, Radix + Tailwind |
+| **shadcn/ui** | React | Copy-paste components, fully customizable; Base UI by default since July 2026, Radix still supported |
 | **Radix UI** | React | Unstyled, accessible primitives, composition-based |
 | **Headless UI** | React/Vue | From Tailwind team, unstyled, accessible |
 | **Park UI** | React/Vue/Solid | Based on Ark UI, beautiful themes, accessible |
 | **DaisyUI** | Any (Tailwind) | Tailwind plugin, semantic classes, themes |
-| **Melt UI** | Svelte | Headless, accessible, Svelte-native |
-| **Nuxt UI** | Vue/Nuxt | Nuxt-optimized, beautiful defaults, Pro version |
+| **Bits UI** | Svelte | Headless, accessible, Svelte 5 native; more active than Melt UI |
+| **Nuxt UI** | Vue/Nuxt | 110+ components, all free since v4 merged the Pro tier |
 
 ### State Management (Modern)
 
@@ -106,7 +106,9 @@ Server state and client state are different problems. Use TanStack Query for ser
 // Zustand — client state (TanStack Query handles server state)
 import { create } from 'zustand';
 
-const useStore = create((set) => ({
+interface CounterStore { count: number; increment: () => void; reset: () => void }
+
+const useStore = create<CounterStore>()((set) => ({
   count: 0,
   increment: () => set((state) => ({ count: state.count + 1 })),
   reset: () => set({ count: 0 }),
@@ -137,9 +139,9 @@ const useStore = create((set) => ({
 
 | Library | Best For | Key Feature |
 |---------|----------|-------------|
-| **Zod** | Runtime + TypeScript | Infer TypeScript types from schemas |
-| **Valibot** | Size-sensitive apps | Tree-shakeable, modular (~1KB vs Zod's ~13KB) |
-| **ArkType** | Max performance | 100x faster than Zod, 1:1 TypeScript syntax |
+| **Zod 4** | Runtime + TypeScript | Infer TypeScript types from schemas; `zod/mini` cuts an object schema from ~13KB to ~4KB gzipped |
+| **Valibot** | Size-sensitive apps | Tree-shakeable, modular; compare against `zod/mini` first |
+| **ArkType** | Max performance | ~15x faster than Zod 4 in its own benchmarks, 1:1 TypeScript syntax |
 | **Typebox** | JSON Schema compat | JSON Schema + TypeScript types, for APIs |
 
 ---
@@ -150,10 +152,10 @@ const useStore = create((set) => ({
 
 | Framework | Language | Why Choose It |
 |-----------|----------|---------------|
-| **Hono v4** | TypeScript | Runs unchanged on Workers, Bun, Deno, Node, Vercel; Hono RPC for typed clients. Default for edge/multi-runtime |
-| **Fastify v5** | TypeScript | Node 20+, full ESM, JSON Schema validation; the mainstream high-performance Node choice |
+| **Hono v5** | TypeScript | ESM-only, Node 22.12+; runs on Workers, Bun, Deno, Node, Vercel; Hono RPC for typed clients. Default for edge/multi-runtime |
+| **Fastify v5** | TypeScript | JSON Schema validation; the mainstream high-performance Node choice |
 | **ElysiaJS 1.x** | TypeScript/Bun | Highest raw throughput; Eden end-to-end typed client |
-| **NestJS v11** | TypeScript | Enterprise DI-heavy standard |
+| **NestJS v12** | TypeScript | Enterprise DI-heavy standard |
 | **FastAPI** | Python | Auto-docs, async, Pydantic v2 validation |
 | **Axum** | Rust | Tokio-based, tower middleware, type-safe |
 | **Gin / Fiber** | Go | Battle-tested, great performance |
@@ -162,10 +164,10 @@ const useStore = create((set) => ({
 
 | Tool | Notes |
 |------|-------|
-| **Node.js 24 LTS** ("Krypton") | Native TS type-stripping on by default; built-in test runner and permission model stable |
-| **Bun 1.3** | Production-ready, ~98% Node compat; built-in SQLite/Redis/S3/Postgres clients, bundler, test runner |
-| **Deno 2.7** | Node/npm compat complete, JSR registry, default-deny permissions |
-| **pnpm 11** | Content-addressed store; the default for monorepos |
+| **Node.js 26 LTS** ("Lithium", Active since October 2026; 24 is in maintenance) | Native TS type-stripping on by default; built-in test runner and permission model stable |
+| **Bun 1.5** | Production-ready, ~98% Node compat; built-in SQLite/Redis/S3/Postgres clients, bundler, test runner |
+| **Deno 2.9** | Node/npm compat complete, JSR registry, default-deny permissions |
+| **pnpm 12** | Content-addressed store; the default for monorepos |
 
 ### Monorepo Tooling
 
@@ -202,14 +204,15 @@ app.post('/api/users',
 | Tool | Language | Why Choose It |
 |------|----------|---------------|
 | **Drizzle ORM** | TypeScript | SQL-like syntax, zero overhead, type-safe, ~7KB; default for edge/serverless (still pre-1.0) |
-| **Prisma 7** | TypeScript | Schema-first, auto-generated client; the Rust engine is gone (TS + WASM query compiler), ~85% smaller, far faster serverless cold starts |
+| **Prisma 7** | TypeScript | Pin `prisma@7`: npm `latest` is an 8.0 release candidate. Schema-first, auto-generated client; the Rust engine is gone (TS + WASM query compiler), ~85% smaller, far faster serverless cold starts |
 | **Kysely** | TypeScript | Type-safe SQL query builder, no ORM magic |
-| **SQLAlchemy 2.0** | Python | Async support, type hints, industry standard |
+| **SQLAlchemy 2.1** | Python | Async support, type hints, industry standard |
 | **GORM** | Go | Full-featured, conventions over config |
 | **sqlx / sqlc** | Go/Rust | Compile-time checked SQL queries |
 
 ```typescript
 // Drizzle ORM — SQL-like, type-safe, zero overhead
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { pgTable, serial, varchar, timestamp } from 'drizzle-orm/pg-core';
 
@@ -220,7 +223,7 @@ const users = pgTable('users', {
   createdAt: timestamp('created_at').defaultNow(),
 });
 
-const db = drizzle(connection);
+const db = drizzle(process.env.DATABASE_URL!);
 const allUsers = await db.select().from(users).where(eq(users.name, 'John'));
 ```
 
@@ -229,8 +232,7 @@ const allUsers = await db.select().from(users).where(eq(users.name, 'John'));
 | Tool | Type | Key Feature |
 |------|------|-------------|
 | **Better Auth** | TypeScript | Framework-agnostic, plugins, social login, 2FA |
-| **Lucia** | TypeScript | Session-based, no vendor lock-in, any database |
-| **Auth.js (NextAuth)** | Next.js | Multiple providers, database adapters |
+| **Auth.js (NextAuth)** | Next.js | Existing apps only: now maintained by the Better Auth team, which points new projects to Better Auth. Lucia is deprecated |
 | **Clerk** | SaaS | Prebuilt UI, user management, webhooks |
 | **Supabase Auth** | SaaS | Built into Supabase, GoTrue-based |
 
@@ -252,12 +254,12 @@ const allUsers = await db.select().from(users).where(eq(users.name, 'John'));
 | Framework | Stack | Best For |
 |-----------|-------|----------|
 | **Next.js 16** | React 19 | Server Components, App Router, Turbopack default, Cache Components |
-| **Nuxt 4** | Vue 3.6 | Auto-imports, server routes, Nitro engine, `app/` directory |
-| **SvelteKit 2** | Svelte 5 | Form actions, load functions, tiny bundles |
-| **React Router v7** (framework mode) | React | The successor to Remix; nested routes, loaders/actions, SSR |
-| **TanStack Start** | React | Type-safe full-stack on TanStack Router (RC) |
+| **Nuxt 4** | Vue 3.5 | Auto-imports, server routes, Nitro engine, `app/` directory |
+| **SvelteKit 3** | Svelte 5 | Form actions, load functions, tiny bundles |
+| **React Router v8** (framework mode) | React | The successor to Remix; nested routes, loaders/actions, SSR |
+| **TanStack Start** | React | Type-safe full-stack on TanStack Router (stable 1.x) |
 | **Astro 7** | Any | Content-heavy sites, islands, built-in Fonts/CSP APIs |
-| **SolidStart** | Solid | Reactivity without a VDOM |
+| **SolidStart 2** | Solid | Reactivity without a VDOM |
 
 ---
 
@@ -272,7 +274,7 @@ const allUsers = await db.select().from(users).where(eq(users.name, 'John'));
 | **Railway** | Backend/Databases | Container-based, DB provisioning, logs |
 | **Fly.io** | Global distribution | Runs anywhere, Machines API, edge compute |
 | **Coolify** | Self-hosted | Open-source Heroku/Vercel alternative |
-| **SST v3 (Ion)** | AWS | Type-safe AWS infrastructure on Pulumi, live Lambda dev |
+| **SST v4** | AWS | Type-safe AWS infrastructure on Pulumi, live Lambda dev |
 
 ### Infrastructure as Code
 
@@ -299,7 +301,7 @@ const allUsers = await db.select().from(users).where(eq(users.name, 'John'));
 
 | Tool | Type | Key Feature |
 |------|------|-------------|
-| **Vitest 4** | Unit/Integration/Component | Vite-powered; Browser Mode is stable — component tests need no separate Playwright CT setup |
+| **Vitest 5** | Unit/Integration/Component | Vite-powered; Browser Mode is stable — component tests need no separate Playwright CT setup |
 | **Playwright** | E2E | The default E2E choice; cross-browser, auto-wait, `toHaveScreenshot()` for visual checks |
 | **Testing Library** | Component | User-centric queries, framework-agnostic |
 | **MSW** | API mocking | Service Worker-based, intercepts at the network level |
@@ -314,7 +316,7 @@ const allUsers = await db.select().from(users).where(eq(users.name, 'John'));
 | Tool | Type | Key Feature |
 |------|------|-------------|
 | **Claude Agent SDK** | Agents | Claude Code's loop as a library (TS + Python) — see the Agent SDK guide |
-| **Vercel AI SDK** | AI streaming | Unified API across providers; AI SDK 6 adds agent primitives |
+| **Vercel AI SDK** | AI streaming | Unified API across providers; AI SDK 7 is current, with agent primitives |
 | **Pydantic AI** | Typed agents (Python) | Provider-agnostic, structured output, thin |
 | **LangGraph** | Agent orchestration | Graph-based state machines for multi-step agents |
 | **LlamaIndex** | RAG ingestion/retrieval | Document indexing, retrieval, query engines |
@@ -328,11 +330,11 @@ Narrowly focused tools that beat the mainstream default at one specific job. Not
 
 | Tool | Beats | Why | Maturity |
 |------|-------|-----|----------|
-| **oxlint** | ESLint | 50–100x faster Rust linter, 690+ built-in rules. Keep ESLint alongside for custom-rule plugins | Production |
+| **oxlint** | ESLint | 50–100x faster Rust linter, 885+ built-in rules, type-aware linting. Keep ESLint alongside for custom-rule plugins | Production |
 | **knip** | ts-prune + depcheck | Finds unused files, exports, and dependencies in one pass over the module graph. Run in CI | Production |
 | **publint** + **arethetypeswrong** | manual checks | Catch `package.json` export/types misconfig and ESM-resolution bugs before publish | Production |
-| **tsdown** | tsup | Rolldown-based library bundler; faster; Vite team's long-term path | Early stable |
-| **ty** (Astral) | mypy / pyright | 20x faster Python type checker, full LSP. From the Ruff/uv team | Beta → 1.0 in 2026 |
+| **tsdown** | tsup | Rolldown-based library bundler; tsup is no longer actively maintained and recommends it | Early stable (0.x) |
+| **ty** (Astral) | mypy / pyright | 10–100x faster Python type checker, full LSP. From the Ruff/uv team | Production (1.x) |
 | **msgspec** | pydantic | ~10x faster encode/decode for serialization-heavy code | Production |
 | **granian** | uvicorn | Rust ASGI server, faster startup, lower memory. Drop-in | Production |
 | **sqlc** | ORM query builders | Generates type-safe Go/Python/TS from raw SQL, validated against the schema at gen time | Production |
@@ -340,7 +342,7 @@ Narrowly focused tools that beat the mainstream default at one specific job. Not
 | **atlas** | Flyway | Schema-as-code (HCL/SQL/ORM), declarative + versioned, migration analyzers | Production |
 | **pglite** | SQLite for dev | Full Postgres in WASM, 3MB. **Alpha — no durability, dev/demo/local-first only** | Alpha |
 | **dagger** | CI YAML | CI/CD as code (Go/Python/TS) that runs locally identical to CI, with deterministic caching | Early stable |
-| **mise** | asdf / nvm / pyenv | Rust version manager, 24x faster, replaces the whole `*env` family, asdf-plugin compatible | Production |
+| **mise** | asdf / nvm / pyenv | Rust version manager; activates tools through `PATH` instead of a shim per call; replaces the whole `*env` family | Production |
 | **just** | make | Command runner with saner syntax, cross-platform | Production |
 | **vector** | Fluentd / Fluent Bit | Rust pipeline for logs + metrics + traces in one binary, 100+ sources/sinks | Production |
 | **dspy** | LangChain chains | Build/optimize LLM apps as structured signatures with gradient-free optimization | Production |
@@ -348,7 +350,7 @@ Narrowly focused tools that beat the mainstream default at one specific job. Not
 | **outlines** | manual constrained gen | Guarantees valid JSON/regex/grammar output, fewer wasted tokens | Production |
 | **promptfoo** | manual red-teaming | CLI-first LLM eval, YAML tests, built-in prompt-injection/PII/jailbreak scanning | Production |
 | **valibot** | Zod (bundle size) | Modular schema validation, tree-shakes to <1KB | Production |
-| **arktype** | Zod (expressiveness) | TypeScript-syntax schemas with a JIT compiler; fastest validator | Production |
+| **arktype** | Zod (expressiveness) | TypeScript-syntax schemas with a JIT compiler | Production |
 | **nanostores** | Zustand (size) | Atomic stores under 1KB, framework-agnostic — for multi-framework repos | Production |
 | **unocss** | Tailwind (build speed) | On-demand atomic CSS, ~10ms hot reload regardless of project size | Production |
 | **testcontainers** (Node/Python) | Docker Compose in tests | Ephemeral Postgres/Redis/etc. per test run, auto-cleanup | Production |
@@ -415,10 +417,10 @@ Example CLAUDE.md addition:
 - Animation: Motion (motion/react), or the View Transitions API
 - State: TanStack Query (server) + Zustand (client)
 - Forms: React Hook Form + Zod, or React 19 Actions
-- UI Components: shadcn/ui + Radix
-- ORM: Drizzle (new) / Prisma 7 (existing)
+- UI Components: shadcn/ui (Base UI)
+- ORM: Drizzle (new) / Prisma 7, pinned (existing)
 - Auth: Better Auth
-- Testing: Vitest 4 + Playwright
+- Testing: Vitest 5 + Playwright
 - Cache/queue: Valkey (not Redis) for new deployments
 ```
 

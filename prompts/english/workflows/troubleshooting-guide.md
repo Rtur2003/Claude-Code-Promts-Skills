@@ -21,7 +21,7 @@ Issue Detected
 ├── Is it a security concern?
 │   ├── YES → Use Agent System + Security Audit
 │   │   ├── Vulnerability found? → OWASP Top 10 analysis
-│   │   ├── Dependency issue? → npm audit / pip audit
+│   │   ├── Dependency issue? → npm audit / pip-audit
 │   │   └── Data breach risk? → Add Compliance & Governance
 │   └── NO ↓
 │
@@ -64,12 +64,12 @@ Issue Detected
 ### Step 2: Gather Evidence
 
 ```bash
-# Quick system health check
+# Quick system health check (Linux with systemd)
 echo "=== System Resources ===" && free -h && df -h
 echo "=== Recent Errors ===" && journalctl --since "1 hour ago" -p err --no-pager | tail -20
 echo "=== Process Status ===" && ps aux --sort=-%mem | head -10
 echo "=== Network ===" && ss -tuln | head -20
-echo "=== Docker/K8s ===" && docker ps 2>/dev/null || kubectl get pods -A 2>/dev/null
+echo "=== Docker/K8s ===" && { docker ps; kubectl get pods -A; } 2>/dev/null
 ```
 
 ### Step 3: Match to Prompt
@@ -81,6 +81,8 @@ echo "=== Docker/K8s ===" && docker ps 2>/dev/null || kubectl get pods -A 2>/dev
 | Suspicious activity logs | Agent System + Security Audit | OWASP-based assessment |
 | Failed CI/CD pipeline | Agent System + Git & VCS | Branch, deploy troubleshooting |
 | Broken tests | Agent System + Testing | Test strategy & fix |
+| A hook, rule, or CLAUDE.md with no effect | [`setup-audit`](../../../.claude/skills/setup-audit/SKILL.md) skill | Finds dead hooks, stale commands, ignored settings |
+| Cause unknown after one failed fix | [`root-cause`](../../../.claude/skills/root-cause/SKILL.md) skill | Predict, test, then fix |
 | Messy codebase | Agent System + Refactoring | SAFE protocol for cleanup |
 | Missing documentation | Agent System + Documentation | CLEAR protocol |
 | Migration failure | Agent System + Migration | MIGRATE protocol with rollback |

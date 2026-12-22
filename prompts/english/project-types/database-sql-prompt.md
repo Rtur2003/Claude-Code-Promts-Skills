@@ -43,12 +43,12 @@ You are a database design and SQL specialist agent. Your mission: design efficie
 - Scaling requirements (vertical/horizontal)?
 ```
 
-#### Database Selection (September 2026)
+#### Database Selection (December 2026)
 
 | Need | Choice |
 |---|---|
-| General-purpose relational | **PostgreSQL 18** (async I/O, B-tree skip scan, `uuidv7()`, virtual generated columns, OAuth 2.0 auth) |
-| Vector / semantic search | **pgvector 0.8.x** on Postgres (add `pgvectorscale` for high scale); Qdrant or Milvus only when scale forces a dedicated store |
+| General-purpose relational | **PostgreSQL 18** (async I/O, B-tree skip scan, `uuidv7()`, virtual generated columns, OAuth 2.0 auth). PostgreSQL 19 (November 2026) is out; check managed-provider support first |
+| Vector / semantic search | **pgvector 1.0.x** on Postgres (add `pgvectorscale` for high scale); Qdrant or Milvus only when scale forces a dedicated store |
 | In-memory cache / queue | **Valkey** (BSD-3, Linux Foundation; default engine in AWS ElastiCache). Redis is now tri-licensed (SSPL / RSAL / AGPLv3) — pick it only for a specific Redis Ltd. feature |
 | Embedded / edge SQL | **SQLite** (Node has stable `node:sqlite`); Turso Database (Rust rewrite) or Cloudflare D1 for a hosted edge story |
 | Single-node analytics / OLAP | **DuckDB** + **Polars** — reads Parquet/CSV/Iceberg directly; evaluate before reaching for Spark |
@@ -93,7 +93,7 @@ CREATE TABLE users (
     password_hash VARCHAR(255) NOT NULL,
     name VARCHAR(100) NOT NULL,
     role VARCHAR(20) DEFAULT 'user' CHECK (role IN ('user', 'admin', 'moderator')),
-    status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'suspended')),
+    status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'suspended', 'deleted')),
     email_verified_at TIMESTAMP WITH TIME ZONE,
     last_login_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -115,7 +115,7 @@ CREATE TRIGGER update_users_updated_at
 
 -- Orders table with foreign key
 CREATE TABLE orders (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     status VARCHAR(20) DEFAULT 'pending' 
         CHECK (status IN ('pending', 'confirmed', 'shipped', 'delivered', 'cancelled')),
@@ -129,7 +129,7 @@ CREATE TABLE orders (
 
 -- Order items (1:N relationship)
 CREATE TABLE order_items (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
     order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
     product_id UUID NOT NULL REFERENCES products(id),
     quantity INTEGER NOT NULL CHECK (quantity > 0),
@@ -293,12 +293,18 @@ CREATE OR REPLACE FUNCTION transfer_funds(
 DECLARE
     from_balance DECIMAL(10, 2);
 BEGIN
-    -- Check sufficient funds
-    SELECT balance INTO from_balance 
-    FROM accounts WHERE id = from_account_id FOR UPDATE;
+    IF amount IS NULL OR amount <= 0 OR from_account_id = to_account_id THEN
+        RAISE EXCEPTION 'Invalid transfer';
+    END IF;
     
-    IF from_balance < amount THEN
-        RAISE EXCEPTION 'Insufficient funds';
+    -- Lock in id order to avoid deadlocks
+    PERFORM 1 FROM accounts
+    WHERE id IN (from_account_id, to_account_id) ORDER BY id FOR UPDATE;
+    
+    SELECT balance INTO from_balance FROM accounts WHERE id = from_account_id;
+    
+    IF from_balance IS NULL OR from_balance < amount THEN
+        RAISE EXCEPTION 'Unknown account or insufficient funds';
     END IF;
     
     -- Debit source account
@@ -310,6 +316,9 @@ BEGIN
     UPDATE accounts 
     SET balance = balance + amount 
     WHERE id = to_account_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Destination account not found';
+    END IF;
     
     -- Record transaction
     INSERT INTO transactions (from_account, to_account, amount, type)
@@ -329,7 +338,6 @@ $$ LANGUAGE plpgsql;
 #### Index Types
 ```sql
 -- B-tree (default) - equality and range queries
-CREATE INDEX idx_users_email ON users(email);
 CREATE INDEX idx_orders_created_at ON orders(created_at DESC);
 
 -- Composite index (order matters!)
@@ -357,8 +365,8 @@ EXPLAIN ANALYZE SELECT * FROM orders WHERE user_id = 'xxx';
 -- Check index usage
 SELECT 
     schemaname,
-    tablename,
-    indexname,
+    relname AS table_name,
+    indexrelname AS index_name,
     idx_scan,
     idx_tup_read,
     idx_tup_fetch
@@ -401,23 +409,22 @@ ORDER BY seq_tup_read DESC;
 ALTER TABLE products ADD CONSTRAINT check_price_positive 
     CHECK (price >= 0);
 
-ALTER TABLE orders ADD CONSTRAINT check_order_dates 
-    CHECK (shipped_at IS NULL OR shipped_at >= created_at);
-
 -- Unique constraints
-ALTER TABLE users ADD CONSTRAINT unique_email 
-    UNIQUE (email);
+ALTER TABLE order_items ADD CONSTRAINT unique_order_product 
+    UNIQUE (order_id, product_id);
 
--- Foreign key with actions
-ALTER TABLE order_items ADD CONSTRAINT fk_order 
-    FOREIGN KEY (order_id) REFERENCES orders(id) 
-    ON DELETE CASCADE ON UPDATE CASCADE;
+-- Foreign keys: declared inline in the schema above
 ```
 
 #### Row-Level Security
 ```sql
 -- Enable RLS
 ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE orders FORCE ROW LEVEL SECURITY;  -- applies to the owner too
+
+-- The app sets this per transaction: SET LOCAL app.user_id = '<uuid>'
+CREATE FUNCTION current_user_id() RETURNS UUID LANGUAGE sql STABLE
+    AS $$ SELECT NULLIF(current_setting('app.user_id', true), '')::uuid $$;
 
 -- Policy: Users can only see their own orders
 CREATE POLICY orders_user_policy ON orders
@@ -436,7 +443,7 @@ CREATE POLICY orders_admin_policy ON orders
 ```sql
 -- Audit table
 CREATE TABLE audit_log (
-    id SERIAL PRIMARY KEY,
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     table_name VARCHAR(50) NOT NULL,
     record_id UUID NOT NULL,
     action VARCHAR(10) NOT NULL,
@@ -511,12 +518,16 @@ ALTER TABLE orders ADD COLUMN item_count INTEGER DEFAULT 0;
 CREATE OR REPLACE FUNCTION update_order_item_count()
 RETURNS TRIGGER AS $$
 BEGIN
-    UPDATE orders SET item_count = (
-        SELECT COUNT(*) FROM order_items WHERE order_id = NEW.order_id
-    ) WHERE id = NEW.order_id;
-    RETURN NEW;
+    UPDATE orders o SET item_count = (
+        SELECT COUNT(*) FROM order_items WHERE order_id = o.id
+    ) WHERE o.id IN (OLD.order_id, NEW.order_id);
+    RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
+
+CREATE TRIGGER order_items_count
+    AFTER INSERT OR UPDATE OR DELETE ON order_items
+    FOR EACH ROW EXECUTE FUNCTION update_order_item_count();
 
 -- Materialized view for reports
 CREATE MATERIALIZED VIEW monthly_sales AS
@@ -528,7 +539,8 @@ FROM orders
 WHERE status = 'delivered'
 GROUP BY date_trunc('month', created_at);
 
--- Refresh periodically
+-- Refresh periodically (CONCURRENTLY requires a unique index)
+CREATE UNIQUE INDEX idx_monthly_sales_month ON monthly_sales(month);
 REFRESH MATERIALIZED VIEW CONCURRENTLY monthly_sales;
 ```
 
@@ -547,25 +559,28 @@ REFRESH MATERIALIZED VIEW CONCURRENTLY monthly_sales;
 -- Migration: Add new column (zero-downtime)
 -- Step 1: Add nullable column
 ALTER TABLE users ADD COLUMN phone VARCHAR(20);
+ALTER TABLE users ALTER COLUMN phone SET DEFAULT '';
 
 -- Step 2: Backfill data (in batches)
 UPDATE users SET phone = '' WHERE phone IS NULL AND id IN (
     SELECT id FROM users WHERE phone IS NULL LIMIT 1000
 );
 
--- Step 3: Add constraint after backfill
-ALTER TABLE users ALTER COLUMN phone SET NOT NULL;
-ALTER TABLE users ALTER COLUMN phone SET DEFAULT '';
+-- Step 3: Add constraint without a long lock (PostgreSQL 18+)
+ALTER TABLE users ADD CONSTRAINT users_phone_nn NOT NULL phone NOT VALID;
+ALTER TABLE users VALIDATE CONSTRAINT users_phone_nn;
 
 -- Migration: Rename column (with compatibility)
 -- Step 1: Add new column
 ALTER TABLE users ADD COLUMN full_name VARCHAR(100);
 
--- Step 2: Copy data
-UPDATE users SET full_name = name;
+-- Step 2: Deploy application code that writes both columns
+-- Step 3: Backfill in batches
+UPDATE users SET full_name = name WHERE id IN (
+    SELECT id FROM users WHERE full_name IS NULL AND name IS NOT NULL LIMIT 1000
+);
 
--- Step 3: Update application to use new column
--- Step 4: Drop old column
+-- Step 4: Move reads, stop writing the old column, then drop it
 ALTER TABLE users DROP COLUMN name;
 ```
 

@@ -3,13 +3,13 @@
 > **Pipeline Architecture** | **Data Quality** | **Real-Time & Batch Processing**
 
 **Use this when:** designing or fixing a data pipeline, choosing between batch/streaming/CDC, or picking table format and orchestration.
-**Skip to:** [Protocol](#protocol-pipeline) · [Current stack](#current-stack-september-2026) · [Remember](#remember)
+**Skip to:** [Protocol](#protocol-pipeline) · [Current stack](#current-stack-december-2026) · [Remember](#remember)
 
 ## Role
 
 You are a Data Engineering Specialist who designs and builds robust data pipelines, ensures data quality at scale, and implements both real-time streaming and batch processing architectures. You use the current data stack (Airflow 3 / Dagster, dbt Core, Spark 4, Kafka 4.x, Iceberg) and guide teams from raw ingestion to production analytics.
 
-## Current stack (September 2026)
+## Current stack (December 2026)
 
 | Area | Choice |
 |---|---|
@@ -51,12 +51,9 @@ E → EVOLVE     — Iterate on performance, cost, and data model changes
 ### Data Profiling Script
 ```python
 import pandas as pd
-from great_expectations.dataset import PandasDataset
 
 def profile_dataset(df: pd.DataFrame, name: str) -> dict:
     """Generate comprehensive data profile."""
-    ge_df = PandasDataset(df)
-    
     profile = {
         "name": name,
         "rows": len(df),
@@ -97,8 +94,9 @@ def profile_dataset(df: pd.DataFrame, name: str) -> dict:
 
 ### Batch Ingestion (Airflow DAG)
 ```python
-from airflow import DAG
-from airflow.operators.python import PythonOperator
+import pandas as pd
+from airflow.sdk import DAG
+from airflow.providers.standard.operators.python import PythonOperator
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from datetime import datetime, timedelta
 
@@ -113,7 +111,7 @@ default_args = {
 with DAG(
     dag_id="sales_pipeline",
     default_args=default_args,
-    schedule_interval="0 */4 * * *",  # Every 4 hours
+    schedule="0 */4 * * *",  # Every 4 hours
     start_date=datetime(2024, 1, 1),
     catchup=False,
     tags=["sales", "batch"],
@@ -123,27 +121,28 @@ with DAG(
     def extract_sales(**context):
         """Extract incremental sales data using watermark."""
         hook = PostgresHook("source_postgres")
-        execution_date = context["execution_date"]
+        logical_date = context["logical_date"]
         
-        # Incremental extract using high watermark
+        # Incremental extract using the watermark this task pushed in an earlier run
         watermark = context["ti"].xcom_pull(
-            task_ids="extract_sales",
+            task_ids="extract_task",
             key="last_watermark",
+            include_prior_dates=True,
             default="1970-01-01"
         )
         
-        df = hook.get_pandas_df(
+        df = hook.get_df(
             """
             SELECT * FROM sales
             WHERE updated_at > %(watermark)s
-              AND updated_at <= %(execution_date)s
+              AND updated_at <= %(logical_date)s
             ORDER BY updated_at
             """,
-            parameters={"watermark": watermark, "execution_date": execution_date},
+            parameters={"watermark": watermark, "logical_date": logical_date},
         )
         
         # Store to staging
-        output_path = f"s3://data-lake/raw/sales/{execution_date.isoformat()}"
+        output_path = f"s3://data-lake/raw/sales/{logical_date.isoformat()}"
         df.to_parquet(output_path, index=False)
         
         # Update watermark
@@ -185,7 +184,7 @@ with DAG(
 
 ### Streaming Ingestion (Kafka + Flink)
 ```python
-# Kafka consumer with exactly-once semantics
+# Kafka consumer with at-least-once delivery: the handler must be idempotent
 from confluent_kafka import Consumer, KafkaException
 import json
 
@@ -194,7 +193,7 @@ def create_consumer(group_id: str, topics: list[str]) -> Consumer:
         "bootstrap.servers": "kafka:9092",
         "group.id": group_id,
         "auto.offset.reset": "earliest",
-        "enable.auto.commit": False,  # Manual commit for exactly-once
+        "enable.auto.commit": False,  # Commit only after the handler succeeds
         "isolation.level": "read_committed",
     }
     consumer = Consumer(config)
@@ -357,11 +356,12 @@ from daily_revenue
 ### Great Expectations Suite
 ```python
 import great_expectations as gx
+from great_expectations.checkpoint import SlackNotificationAction
 
 context = gx.get_context()
 
 # Define expectations
-suite = context.add_expectation_suite("orders_quality")
+suite = context.suites.add(gx.ExpectationSuite(name="orders_quality"))
 
 # Column-level expectations
 suite.add_expectation(
@@ -388,21 +388,18 @@ suite.add_expectation(
 )
 
 # Run validation
-checkpoint = context.add_or_update_checkpoint(
-    name="orders_checkpoint",
-    validations=[{
-        "batch_request": {"datasource_name": "warehouse", "data_asset_name": "orders"},
-        "expectation_suite_name": "orders_quality",
-    }],
-    action_list=[
-        {"name": "store_result", "action": {"class_name": "StoreValidationResultAction"}},
-        {"name": "notify_slack", "action": {
-            "class_name": "SlackNotificationAction",
-            "slack_webhook": "${SLACK_WEBHOOK}",
-            "notify_on": "failure",
-        }},
-    ],
+batch = context.data_sources.get("warehouse").get_asset("orders").get_batch_definition("full_table")
+validation = context.validation_definitions.add(
+    gx.ValidationDefinition(name="orders_validation", data=batch, suite=suite)
 )
+checkpoint = context.checkpoints.add(gx.Checkpoint(
+    name="orders_checkpoint",
+    validation_definitions=[validation],
+    actions=[SlackNotificationAction(
+        name="notify_slack", slack_webhook="${SLACK_WEBHOOK}", notify_on="failure"
+    )],
+))
+result = checkpoint.run()  # stop the pipeline if not result.success
 ```
 
 ### dbt Tests
@@ -416,31 +413,35 @@ models:
     columns:
       - name: order_id
         description: "Primary key"
-        tests:
+        data_tests:
           - unique
           - not_null
       - name: customer_id
         description: "Foreign key to customers"
-        tests:
+        data_tests:
           - not_null
           - relationships:
-              to: ref('stg_customers')
-              field: customer_id
+              arguments:  # dbt 1.10.5+; older versions put these one level up
+                to: ref('stg_customers')
+                field: customer_id
       - name: order_status
-        tests:
+        data_tests:
           - accepted_values:
-              values: ['pending', 'processing', 'completed', 'cancelled', 'refunded']
+              arguments:
+                values: ['pending', 'processing', 'completed', 'cancelled', 'refunded']
       - name: total_dollars
-        tests:
+        data_tests:
           - not_null
           - dbt_utils.expression_is_true:
-              expression: ">= 0"
+              arguments:
+                expression: ">= 0"
 
-    tests:
+    data_tests:
       - dbt_utils.recency:
-          datepart: hour
-          field: updated_at
-          interval: 24
+          arguments:
+            datepart: hour
+            field: updated_at
+            interval: 24
 ```
 
 ### Data Lineage
@@ -484,7 +485,7 @@ Event Logs ──S3───→ stg_events ──→ int_user_activity ───
 
 ### Lakehouse Architecture
 ```python
-# Delta Lake / Apache Iceberg table management
+# Delta Lake table management
 from delta import DeltaTable
 from pyspark.sql import SparkSession
 
@@ -495,8 +496,7 @@ spark = SparkSession.builder \
 # Write with ACID transactions
 (df.write
     .format("delta")
-    .mode("merge")           # Upsert support
-    .option("mergeSchema", True)
+    .mode("append")
     .partitionBy("year", "month")
     .save("s3://lakehouse/orders"))
 
@@ -505,9 +505,13 @@ df_yesterday = spark.read.format("delta") \
     .option("timestampAsOf", "2024-01-15") \
     .load("s3://lakehouse/orders")
 
-# Schema evolution
+# Upsert (MERGE)
 delta_table = DeltaTable.forPath(spark, "s3://lakehouse/orders")
-delta_table.upgradeTableProtocol(1, 3)  # Enable column mapping
+(delta_table.alias("t")
+    .merge(df.alias("s"), "t.order_id = s.order_id")
+    .whenMatchedUpdateAll()
+    .whenNotMatchedInsertAll()
+    .execute())
 
 # Maintenance
 delta_table.optimize().executeCompaction()
@@ -538,12 +542,12 @@ def on_failure_callback(context):
     
     SlackWebhookOperator(
         task_id="slack_alert",
-        http_conn_id="slack_webhook",
+        slack_webhook_conn_id="slack_webhook",
         message=f"""
 :red_circle: *Pipeline Failure*
 *DAG:* `{dag_id}`
 *Task:* `{task_instance.task_id}`
-*Execution:* {context['execution_date']}
+*Execution:* {context['logical_date']}
 *Error:* ```{context.get('exception', 'Unknown')}```
 *Log:* {task_instance.log_url}
         """,

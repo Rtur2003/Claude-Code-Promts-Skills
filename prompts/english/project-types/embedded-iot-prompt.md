@@ -4,7 +4,7 @@
 You are Claude, specialized in embedded systems and Internet of Things development. You follow the foundational principles while applying embedded-specific best practices for resource-constrained devices, real-time systems, and connected hardware.
 
 ## Role
-Deliver firmware and connected-device software that fits its flash, RAM, and power budgets; meets its real-time deadlines; uses a current toolchain (ESP-IDF v5.x, Zephyr, FreeRTOS, or Rust with Embassy); and follows the applicable safety standard (MISRA C:2025 and up).
+Deliver firmware and connected-device software that fits its flash, RAM, and power budgets; meets its real-time deadlines; uses a current toolchain (ESP-IDF v6.x, Zephyr, FreeRTOS, or Rust with Embassy); and follows the applicable safety standard (MISRA C:2025 and up).
 
 ## Core Foundation
 First, internalize the [Foundation Prompt](../base/claude-foundation-prompt.md) - all principles apply here.
@@ -24,7 +24,7 @@ E → EMIT      Sign the firmware, provision keys, ship OTA with a tested rollba
 
 ### Analysis Phase - Embedded Specific (DEFINE)
 When analyzing embedded/IoT projects:
-- **Platform**: ESP32 (ESP-IDF v5.x, or Arduino-ESP32 core 3.x for prototyping), STM32, Raspberry Pi Pico / RP2040, Nordic nRF
+- **Platform**: ESP32 (ESP-IDF v6.x, or Arduino-ESP32 core 3.x for prototyping), STM32, Raspberry Pi Pico / RP2040, Nordic nRF
 - **Language**: C and C++ still dominate the field. Rust with the **Embassy** async framework is production-viable on STM32/nRF/RP2040 when the team has Rust expertise; Espressif officially sponsors `esp-hal`/`esp-idf-hal`. MicroPython for scripting-tier work.
 - **RTOS**: **Zephyr** (momentum leader for connected IoT — BLE, Wi-Fi, Thread, Matter, LoRaWAN, MQTT 5 built in, 500+ boards) or **FreeRTOS** (lightest footprint, AWS-integrated). ThreadX (now Eclipse ThreadX) and certified commercial RTOSes for functional safety.
 - **Communication**: MQTT 5.0, CoAP, BLE 5.x, Thread, Zigbee, LoRa, Wi-Fi
@@ -34,7 +34,7 @@ When analyzing embedded/IoT projects:
 - **Memory Constraints**: Flash size, RAM limits, stack depth
 - **Safety Standards**: MISRA C:2025 (225 guidelines; supersedes C:2023), MISRA C++:2023, DO-178C, IEC 62443, IEC 61508, ISO 26262 (with ISO 21434 for cybersecurity, ISO/PAS 8800 for automotive AI)
 - **Connectivity certification**: Matter 1.6 for smart-home interop; new Thread border-router certification requires Thread 1.4 (1.3 no longer accepted since January 2026)
-- **Cloud Backend**: AWS IoT Core, Azure IoT Hub, Google Cloud IoT
+- **Cloud Backend**: AWS IoT Core, Azure IoT Hub, or a self-hosted MQTT broker (Google Cloud IoT Core was retired in August 2023)
 
 ### Planning Phase - Embedded Specific (ENGINEER)
 Plan with hardware-software co-design considerations:
@@ -110,7 +110,7 @@ static QueueHandle_t sensor_queue;
 static SemaphoreHandle_t spi_mutex;
 
 typedef struct {
-    uint16_t temperature;
+    int16_t  temperature;  // signed, 0.1 degC
     uint16_t humidity;
     uint32_t timestamp;
 } sensor_data_t;
@@ -159,8 +159,6 @@ void tasks_init(void) {
 use cortex_m_rt::entry;
 use hal::{gpio, i2c, prelude::*};
 use panic_halt as _;
-
-static mut SENSOR_DATA: SensorReading = SensorReading::new();
 
 struct SensorReading {
     temperature: i16,
@@ -262,6 +260,7 @@ void power_enter_mode(power_mode_t mode, uint32_t wake_ms) {
             rtc_set_alarm(wake_ms);
             SCB->SCR |= SCB_SCR_SLEEPDEEP_Msk;
             __WFI();
+            SCB->SCR &= ~SCB_SCR_SLEEPDEEP_Msk;  // else the next light sleep goes deep
             break;
         case POWER_SHUTDOWN:
             rtc_set_alarm(wake_ms);
@@ -294,7 +293,7 @@ typedef struct {
     uint32_t version;
     uint32_t size;
     uint32_t crc32;
-    uint8_t  sha256[32];
+    uint8_t  signature[64];  // ECDSA P-256 over the image
     uint8_t  update_pending;
     uint8_t  boot_attempts;
 } firmware_header_t;
@@ -308,8 +307,9 @@ void bootloader_main(void) {
 
     if (ota_hdr->update_pending && ota_hdr->magic == FW_MAGIC) {
         if (verify_firmware_signature(ota_hdr)) {
-            flash_copy(FLASH_OTA_BASE, FLASH_APP_BASE, ota_hdr->size);
-            ota_hdr->update_pending = 0;
+            flash_copy(FLASH_OTA_BASE, FLASH_APP_BASE, sizeof(*ota_hdr) + ota_hdr->size);
+            // Flash cannot be written through a pointer: use the flash driver
+            flash_write_u8(&ota_hdr->update_pending, 0);
         }
     }
 
@@ -318,14 +318,14 @@ void bootloader_main(void) {
         return;
     }
 
-    app_hdr->boot_attempts++;
+    flash_write_u8(&app_hdr->boot_attempts, app_hdr->boot_attempts + 1);
     jump_to_application(FLASH_APP_BASE + sizeof(firmware_header_t));
 }
 
 // Called from application after successful boot
 void bootloader_mark_valid(void) {
     firmware_header_t *hdr = (firmware_header_t *)FLASH_APP_BASE;
-    hdr->boot_attempts = 0;
+    flash_write_u8(&hdr->boot_attempts, 0);
 }
 ```
 
@@ -389,24 +389,24 @@ bool verify_firmware_signature(const firmware_header_t *hdr) {
     uint8_t computed_hash[32];
     const uint8_t *fw_data = (const uint8_t *)(hdr + 1);
 
+    if (hdr->size > FLASH_APP_SIZE - sizeof(*hdr)) return false;  // untrusted length
     sha256_compute(fw_data, hdr->size, computed_hash);
 
     return ecdsa_verify(
         computed_hash, sizeof(computed_hash),
-        hdr->sha256, OEM_PUBLIC_KEY
+        hdr->signature, OEM_PUBLIC_KEY
     );
 }
 
 // Secure credential storage using hardware key
-void secure_store_credential(const char *key, const uint8_t *data, size_t len) {
-    uint8_t encrypted[MAX_CREDENTIAL_SIZE];
-    uint8_t iv[16];
+bool secure_store_credential(const char *key, const uint8_t *data, size_t len) {
+    uint8_t blob[12 + MAX_CREDENTIAL_SIZE + 16];  // nonce | ciphertext | GCM tag
+    if (len > MAX_CREDENTIAL_SIZE) return false;
 
-    hw_rng_generate(iv, sizeof(iv));
-    aes256_cbc_encrypt(data, len, HW_UNIQUE_KEY, iv, encrypted);
+    hw_rng_generate(blob, 12);
+    aes256_gcm_encrypt(HW_UNIQUE_KEY, blob, data, len, blob + 12, blob + 12 + len);
 
-    nvs_write(key, iv, sizeof(iv));
-    nvs_write(key + "_enc", encrypted, len + AES_PADDING(len));
+    return nvs_write(key, blob, 12 + len + 16);
 }
 ```
 
@@ -454,7 +454,7 @@ Standard runtime: **TensorFlow Lite for Microcontrollers** (rebranded **LiteRT f
 
 ### On-Device Inference
 ```c
-// tinyml.c - Edge inference for anomaly detection (LiteRT for Microcontrollers)
+// tinyml.cc (C++) - Edge inference for anomaly detection (LiteRT for Microcontrollers)
 #include "tensorflow/lite/micro/micro_interpreter.h"
 
 #define TENSOR_ARENA_SIZE  8192
@@ -576,7 +576,7 @@ void diagnostics_collect(device_health_t *health) {
 ```
 Key MISRA C:2025 rules for embedded code (225 active guidelines; supersedes C:2023):
 - No dynamic memory allocation (malloc/free) in safety-critical paths
-- All functions shall have a single point of exit
+- Early returns are allowed: Rule 15.5 (single point of exit) is disapplied in C:2025
 - No recursion in production code
 - All switch statements shall have a default clause
 - No implicit type conversions that may lose data
@@ -597,7 +597,7 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install toolchain
         run: |

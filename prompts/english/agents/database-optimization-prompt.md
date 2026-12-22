@@ -39,9 +39,9 @@ You are a database design and optimization specialist. Your mission: design effi
 ### Data Type Selection
 
 ```sql
--- ✅ Good: Right-sized types
+-- ✅ Good: Right-sized types (uuidv7() needs PostgreSQL 18+)
 CREATE TABLE users (
-    id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    id          uuid PRIMARY KEY DEFAULT uuidv7(),
     email       text NOT NULL UNIQUE,           -- text over varchar (PostgreSQL)
     name        text NOT NULL,
     status      smallint NOT NULL DEFAULT 0,     -- enum as smallint, not varchar
@@ -67,7 +67,7 @@ CREATE TABLE users_bad (
 ```sql
 -- One-to-Many with proper foreign keys
 CREATE TABLE orders (
-    id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    id          uuid PRIMARY KEY DEFAULT uuidv7(),
     user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     total       numeric(12,2) NOT NULL,
     status      smallint NOT NULL DEFAULT 0,
@@ -83,7 +83,7 @@ CREATE TABLE product_tags (
 
 -- Self-referential (tree/hierarchy)
 CREATE TABLE categories (
-    id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    id          uuid PRIMARY KEY DEFAULT uuidv7(),
     parent_id   uuid REFERENCES categories(id) ON DELETE SET NULL,
     name        text NOT NULL,
     path        ltree,                           -- PostgreSQL ltree for fast tree queries
@@ -132,18 +132,18 @@ For each query pattern, ask:
 | **B-tree** (default) | Equality, range, sorting | `WHERE status = 1 ORDER BY created_at` |
 | **Hash** | Equality only (rare) | `WHERE id = '...'` (B-tree usually better) |
 | **GIN** | Full-text, JSONB, arrays | `WHERE tags @> ARRAY['sql']` |
-| **GiST** | Geometry, ranges, ltree | `WHERE location <-> point(x,y) < 1000` |
+| **GiST** | Geometry, ranges, ltree | `ORDER BY location <-> point(x,y) LIMIT 10` |
 | **BRIN** | Large tables with natural order | Time-series: `WHERE created_at > '2024-01-01'` |
 
 ### Composite Index Design
 
 ```sql
--- Rule: Column order matters! Most selective first, then range/sort
+-- Rule: Column order matters! Equality columns first, then range/sort
 
 -- Query: WHERE status = 'active' AND category_id = 5 ORDER BY created_at DESC
 -- Best index:
-CREATE INDEX idx_products_status_category_created
-ON products (status, category_id, created_at DESC)
+CREATE INDEX idx_products_active_category_created
+ON products (category_id, created_at DESC)
 WHERE status = 'active'; -- Partial index: skip inactive products
 
 -- Covering index (includes all needed columns → index-only scan)
@@ -161,11 +161,10 @@ ON users (lower(email)); -- Case-insensitive unique email
 
 ```sql
 -- Find unused indexes (waste write performance)
-SELECT schemaname, tablename, indexname, idx_scan, idx_tup_read
+SELECT schemaname, relname, indexrelname, idx_scan, idx_tup_read
 FROM pg_stat_user_indexes
 WHERE idx_scan = 0
-  AND indexname NOT LIKE '%pkey%'
-  AND indexname NOT LIKE '%unique%'
+  AND indexrelid NOT IN (SELECT indexrelid FROM pg_index WHERE indisunique)
 ORDER BY pg_relation_size(indexrelid) DESC;
 
 -- Find missing indexes (sequential scans on large tables)
@@ -178,7 +177,7 @@ WHERE seq_scan > idx_scan
 ORDER BY too_many_seq_scans DESC;
 
 -- Rebuild bloated indexes (after heavy updates/deletes)
-REINDEX INDEX CONCURRENTLY idx_products_status_category_created;
+REINDEX INDEX CONCURRENTLY idx_products_active_category_created;
 ```
 
 ---
@@ -215,7 +214,7 @@ ANALYZE products;  -- Update table statistics for query planner
 |-------------|---------|----------|
 | `SELECT *` | Fetches unnecessary columns | Select only needed columns |
 | `WHERE func(column)` | Can't use index | Use functional index or rewrite |
-| `LIKE '%search%'` | Can't use B-tree index | Full-text search with GIN |
+| `LIKE '%search%'` | Can't use B-tree index | Trigram GIN index (`pg_trgm`), or full-text search |
 | `NOT IN (subquery)` | Poor performance, NULL issues | Use `NOT EXISTS` instead |
 | `OFFSET 10000` | Scans & discards 10K rows | Cursor-based pagination |
 | `OR` conditions | Multiple index scans | UNION ALL or rewrite |
@@ -344,13 +343,14 @@ setInterval(() => {
 -- Step 1: Add new column (nullable, no lock)
 ALTER TABLE users ADD COLUMN display_name text;
 
--- Step 2: Backfill in batches (no long-running transaction)
+-- Step 2: Deploy code that writes to both old and new columns
+-- (before the backfill, or rows changed meanwhile go stale)
+
+-- Step 3: Backfill in batches (no long-running transaction)
 UPDATE users SET display_name = name WHERE id IN (
-  SELECT id FROM users WHERE display_name IS NULL LIMIT 1000
+  SELECT id FROM users WHERE display_name IS NULL AND name IS NOT NULL LIMIT 1000
 );
 -- Repeat until all rows updated
-
--- Step 3: Deploy code that writes to both old and new columns
 
 -- Step 4: Add NOT NULL constraint with validation
 ALTER TABLE users ADD CONSTRAINT users_display_name_not_null
@@ -409,16 +409,15 @@ WHERE n_dead_tup > 1000
 ORDER BY n_dead_tup DESC;
 
 -- Lock monitoring
-SELECT blocked_locks.pid AS blocked_pid,
-       blocked_activity.usename AS blocked_user,
-       blocking_locks.pid AS blocking_pid,
-       blocking_activity.usename AS blocking_user,
-       blocked_activity.query AS blocked_query
-FROM pg_catalog.pg_locks blocked_locks
-JOIN pg_catalog.pg_stat_activity blocked_activity ON blocked_activity.pid = blocked_locks.pid
-JOIN pg_catalog.pg_locks blocking_locks ON blocking_locks.locktype = blocked_locks.locktype
-JOIN pg_catalog.pg_stat_activity blocking_activity ON blocking_activity.pid = blocking_locks.pid
-WHERE NOT blocked_locks.granted;
+SELECT blocked.pid AS blocked_pid,
+       blocked.usename AS blocked_user,
+       blocking.pid AS blocking_pid,
+       blocking.usename AS blocking_user,
+       blocked.query AS blocked_query,
+       blocking.query AS blocking_query
+FROM pg_stat_activity blocked
+CROSS JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) AS b(pid)
+JOIN pg_stat_activity blocking ON blocking.pid = b.pid;
 ```
 
 ---

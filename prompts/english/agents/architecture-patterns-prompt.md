@@ -169,6 +169,7 @@ Core principle: Business logic depends on nothing external
 // Port (interface)
 interface UserRepository {
   findById(id: string): Promise<User | null>;
+  findByEmail(email: string): Promise<User | null>;
   save(user: User): Promise<void>;
 }
 
@@ -180,7 +181,7 @@ class CreateUserUseCase {
   ) {}
 
   async execute(input: CreateUserInput): Promise<User> {
-    const existing = await this.userRepo.findById(input.email);
+    const existing = await this.userRepo.findByEmail(input.email);
     if (existing) throw new ConflictError('User exists');
 
     const user = User.create(input);
@@ -193,9 +194,10 @@ class CreateUserUseCase {
 // Adapter (implements the port for a specific technology)
 class PostgresUserRepository implements UserRepository {
   async findById(id: string): Promise<User | null> {
-    const row = await db.query('SELECT * FROM users WHERE id = $1', [id]);
-    return row ? User.fromPersistence(row) : null;
+    const { rows } = await db.query('SELECT * FROM users WHERE id = $1', [id]);
+    return rows[0] ? User.fromPersistence(rows[0]) : null;
   }
+  // findByEmail and save follow the same shape; keep a UNIQUE index on email
 }
 ```
 
@@ -293,6 +295,7 @@ class DrizzleUserRepository implements Repository<User, string> {
 
     return { data, total: Number(count), page, limit };
   }
+  // create, update, delete omitted
 }
 ```
 
@@ -301,16 +304,16 @@ class DrizzleUserRepository implements Repository<User, string> {
 ```typescript
 // Ensures transactional consistency
 class UnitOfWork {
-  private operations: (() => Promise<void>)[] = [];
+  private operations: ((tx: Transaction) => Promise<void>)[] = [];
 
-  register(operation: () => Promise<void>) {
+  register(operation: (tx: Transaction) => Promise<void>) {
     this.operations.push(operation);
   }
 
   async commit() {
     await db.transaction(async (tx) => {
       for (const op of this.operations) {
-        await op();
+        await op(tx); // every write must use tx, or it escapes the transaction
       }
     });
     this.operations = [];
@@ -428,6 +431,7 @@ class EventStore {
     if (currentVersion !== expectedVersion) {
       throw new ConcurrencyError(`Expected version ${expectedVersion}, got ${currentVersion}`);
     }
+    // Two writers can both pass the check: a UNIQUE (aggregate_id, version) constraint decides
     await this.db.insert('events', events);
   }
   

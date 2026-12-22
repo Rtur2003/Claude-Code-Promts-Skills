@@ -56,14 +56,14 @@ npm outdated 2>/dev/null || pip list --outdated 2>/dev/null || go list -m -u all
 - **Key APIs**: [e.g., REST v1, GraphQL]
 
 ### Target State
-- **Runtime**: [e.g., Node.js 24 LTS]
+- **Runtime**: [e.g., Node.js 26 LTS]
 - **Framework**: [e.g., Next.js 16 App Router + Cache Components]
 - **Database**: [e.g., PostgreSQL 18, schema v5]
 - **Key APIs**: [e.g., REST v2, GraphQL]
 
 ### Migration Type
-- [ ] Framework migration (e.g., Pages Router → App Router, class → hooks, AngularJS → Angular 21)
-- [ ] Language/runtime upgrade (e.g., Java 11 → 21/25 LTS, Python 3.10 → 3.13, Node 20 → 24)
+- [ ] Framework migration (e.g., Pages Router → App Router, class → hooks, AngularJS → Angular 22)
+- [ ] Language/runtime upgrade (e.g., Java 11 → 21/25 LTS, Python 3.10 → 3.14, Node 20 → 26)
 - [ ] Dependency major version bump (e.g., Prisma 6 → 7, Vite 5 → 8, Tailwind v3 → v4)
 - [ ] Toolchain swap (e.g., Terraform → OpenTofu, Redis → Valkey, Jest → Vitest, Webpack → Vite/Rspack)
 - [ ] Database migration (schema change, engine swap)
@@ -72,7 +72,7 @@ npm outdated 2>/dev/null || pip list --outdated 2>/dev/null || go list -m -u all
 
 ### Codemods first
 
-Check for an official codemod before hand-editing: `npx @next/codemod`, `npx types-react-codemod`, `ng update`, `npx nuxt/codemods`, `npx jscodeshift`. Run it on a branch, review the diff, then fix what the codemod could not.
+Check for an official codemod before hand-editing: `npx @next/codemod`, `npx types-react-codemod`, `ng update`, `npx codemod@0.18.7 nuxt/4/migration-recipe` (the version the Nuxt guide pins), `npx jscodeshift`. Run it on a branch, review the diff, then fix what the codemod could not.
 
 ---
 
@@ -191,18 +191,18 @@ Low Prob.   │  🟢 Accept   │  🟢 Accept     │  ⚠ Monitor   │
 
 ### Codemod & Transformation Tools
 ```bash
-# React class → hooks
-npx react-codemod rename-unsafe-lifecycles
+# React: prefix legacy lifecycles with UNSAFE_ (class → hooks is a manual rewrite)
+npx codemod react/rename-unsafe-lifecycles --target src/
 
 # JavaScript/TypeScript AST transforms
 npx jscodeshift -t transform.js src/
 
-# Python 2 → 3
-2to3 -w src/
+# Python: modernize syntax (2to3 was removed in Python 3.13)
+uvx ruff check --select UP --fix src/
 
 # Framework-specific upgrade tools
 npx @angular/cli update @angular/core
-npx next-codemod@latest
+npx @next/codemod@latest upgrade latest
 
 # Database schema migrations
 npx prisma migrate dev --name add_new_column
@@ -259,11 +259,12 @@ npm test && npm run test:integration && npm run test:e2e
 pytest && pytest --run-integration
 
 # Database migration dry-run
-npx prisma migrate deploy --preview-feature
+npx prisma migrate status  # list pending migrations
+npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script  # preview SQL (Prisma 7)
 alembic upgrade head --sql  # preview SQL without applying
 
 # API contract testing
-npx dredd api-spec.yml http://localhost:3000
+uvx schemathesis run api-spec.yml --url http://localhost:3000  # Dredd is archived
 ```
 
 ---
