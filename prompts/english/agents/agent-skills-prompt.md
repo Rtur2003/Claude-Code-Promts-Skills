@@ -217,7 +217,7 @@ description: Use when tests are flaky, hang, time out, or pass/fail inconsistent
 
 ### Verify with `skill-audit`
 
-The [`skill-audit`](../../../.claude/skills/skill-audit/SKILL.md) skill in this library checks a description against these rules mechanically (trigger-phrase opener, workflow-summary language, length, third person) — run it after writing or editing a description rather than eyeballing it.
+The [`skill-audit`](../../../skills/skill-audit/SKILL.md) skill in this library checks a description against these rules mechanically (trigger-phrase opener, workflow-summary language, length, third person) — run it after writing or editing a description rather than eyeballing it.
 
 ---
 

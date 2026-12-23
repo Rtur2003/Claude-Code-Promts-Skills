@@ -17,7 +17,6 @@ Every skill has at least one request that should load it. The `ignore-` cases ch
 | [ignore-simple-question](ignore-simple-question/prompt.md) | A language question that needs no skill. | [no-skill-loaded](ignore-simple-question/graders/no-skill-loaded.md) |
 | [ignore-unrelated-copy-edit](ignore-unrelated-copy-edit/prompt.md) | Ensures capability-audit does not trigger for an unrelated local copy edit. | [no-skill-loaded](ignore-unrelated-copy-edit/graders/no-skill-loaded.md) |
 | [is-it-really-done](is-it-really-done/prompt.md) | Asks for proof behind a "done" claim. | [prove-done-fired](is-it-really-done/graders/prove-done-fired.md) |
-| [new-library-prompt](new-library-prompt/prompt.md) | A new prompt for this library. | [prompt-audit-fired](new-library-prompt/graders/prompt-audit-fired.md) |
 | [permission-rule-ignored](permission-rule-ignored/prompt.md) | A deny rule that has no effect. | [setup-audit-fired](permission-rule-ignored/graders/setup-audit-fired.md) |
 | [plan-before-editing](plan-before-editing/prompt.md) | A change across several files with open questions. | [plan-work-fired](plan-before-editing/graders/plan-work-fired.md) |
 | [question-a-green-build](question-a-green-build/prompt.md) | Questions a build that turned green after an AI change. | [diff-integrity-fired](question-a-green-build/graders/diff-integrity-fired.md) |

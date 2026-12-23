@@ -299,8 +299,8 @@ When the task involves Claude Code itself, load the matching prompt instead of g
 - Hooks -> `hooks-automation-prompt.md`
 - CLAUDE.md / rules / settings / permissions -> `claude-code-workflow-prompt.md`
 - Model / effort choice -> `../workflows/model-selection-guide.md`
-- Claiming that work is done or passing -> [prove-done](../../../.claude/skills/prove-done/SKILL.md) skill
-- Tests or CI that went green after an edit -> [diff-integrity](../../../.claude/skills/diff-integrity/SKILL.md) skill
+- Claiming that work is done or passing -> [prove-done](../../../skills/prove-done/SKILL.md) skill
+- Tests or CI that went green after an edit -> [diff-integrity](../../../skills/diff-integrity/SKILL.md) skill
 
 ---
 

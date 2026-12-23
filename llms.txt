@@ -5,7 +5,7 @@ Claude Code plugin `apei`: tested scripts that check AI-written work, safety hoo
 Do not read every file. Resolve your task to one file below, open it, act.
 
 ## Entry points
-- Running Claude Code here: invoke /find-prompt <task>, or /apei:find-prompt when installed as a plugin (skill at ./.claude/skills/find-prompt/) — routes any task to the exact prompt in one step
+- Running Claude Code here: invoke /find-prompt <task>, or /apei:find-prompt when installed as a plugin (skill at ./skills/find-prompt/) — routes any task to the exact prompt in one step
 - Orientation (read first): ./REPOSITORY-MAP.md
 - Global task router: ./prompts/english/INDEX.md
 - Default operational prompt: ./prompts/english/agents/claude-agent-system-prompt.md
@@ -14,27 +14,27 @@ Do not read every file. Resolve your task to one file below, open it, act.
 - Composition tiers + conflict precedence: ./prompts/english/workflows/prompt-selector-guide.md
 - Install as a plugin: ./.claude-plugin/plugin.json (claude --plugin-dir .)
 
-## Bundled skills (real scripts, in .claude/skills/)
-- Route a task to the right prompt: ./.claude/skills/find-prompt/
-- Run the project's own checks and report real exit codes: ./.claude/skills/prove-done/
-- Find skipped tests, removed assertions, lowered thresholds in a diff: ./.claude/skills/diff-integrity/
-- Check that npm, PyPI, and crates.io packages exist and look legitimate: ./.claude/skills/dependency-check/
-- Find dead hooks, stale CLAUDE.md commands, risky permissions: ./.claude/skills/setup-audit/
-- Plan a multi-step change with a proof per step: ./.claude/skills/plan-work/
-- Find the cause of a bug before fixing it: ./.claude/skills/root-cause/
-- Write a test first and show that it can fail: ./.claude/skills/test-first/
-- Pass unfinished work to another session, and check such a note: ./.claude/skills/handoff/
-- Pre-commit ground-truth scan (secrets, conflict markers, debug leftovers, TODOs, large files): ./.claude/skills/deterministic-checks/
-- Generate a changelog from Conventional Commits: ./.claude/skills/changelog-from-commits/
-- Check Markdown links/anchors/orphan pages: ./.claude/skills/doc-link-audit/
-- Audit a skills directory for collisions and description quality: ./.claude/skills/skill-audit/
-- Audit a GitHub-hosted skill/plugin/MCP candidate without cloning or installing it: ./.claude/skills/capability-audit/
+## Bundled skills (real scripts, in skills/)
+- Route a task to the right prompt: ./skills/find-prompt/
+- Run the project's own checks and report real exit codes: ./skills/prove-done/
+- Find skipped tests, removed assertions, lowered thresholds in a diff: ./skills/diff-integrity/
+- Check that npm, PyPI, and crates.io packages exist and look legitimate: ./skills/dependency-check/
+- Find dead hooks, stale CLAUDE.md commands, risky permissions: ./skills/setup-audit/
+- Plan a multi-step change with a proof per step: ./skills/plan-work/
+- Find the cause of a bug before fixing it: ./skills/root-cause/
+- Write a test first and show that it can fail: ./skills/test-first/
+- Pass unfinished work to another session, and check such a note: ./skills/handoff/
+- Pre-commit ground-truth scan (secrets, conflict markers, debug leftovers, TODOs, large files): ./skills/deterministic-checks/
+- Generate a changelog from Conventional Commits: ./skills/changelog-from-commits/
+- Check Markdown links/anchors/orphan pages: ./skills/doc-link-audit/
+- Audit a skills directory for collisions and description quality: ./skills/skill-audit/
+- Audit a GitHub-hosted skill/plugin/MCP candidate without cloning or installing it: ./skills/capability-audit/
 - Audit prompt structure, claims, links, and catalog consistency: ./.claude/skills/prompt-audit/
 
 ## Review agents and hooks
-- Review a finished diff with fresh context: ./.claude/agents/diff-reviewer.md
-- Try to disprove a claim such as "tests pass": ./.claude/agents/claim-verifier.md
-- Trace untrusted input to an exploitable effect: ./.claude/agents/security-reviewer.md
+- Review a finished diff with fresh context: ./agents/diff-reviewer.md
+- Try to disprove a claim such as "tests pass": ./agents/claim-verifier.md
+- Trace untrusted input to an exploitable effect: ./agents/security-reviewer.md
 - Hooks for irreversible commands, credential writes, and the optional proof gate: ./hooks/hooks.json
 - GitHub Action for pull requests: ./action.yml
 

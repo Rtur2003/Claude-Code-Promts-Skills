@@ -180,7 +180,7 @@ MCP tools are arbitrary code execution. The spec (2026-07-28) is explicit: **too
 
 - [ ] Add only servers whose source you trust. Review the package or the vendor before `claude mcp add`.
 - [ ] Keep third-party servers at **local or project scope**, not user scope, so they are not active everywhere.
-- [ ] Commit `.mcp.json` so teammates review server changes in PRs, with `${VAR}` in place of every token. The [`setup-audit`](../../../.claude/skills/setup-audit/SKILL.md) skill flags literal tokens, a missing `type`, and unpinned `npx` servers.
+- [ ] Commit `.mcp.json` so teammates review server changes in PRs, with `${VAR}` in place of every token. The [`setup-audit`](../../../skills/setup-audit/SKILL.md) skill flags literal tokens, a missing `type`, and unpinned `npx` servers.
 - [ ] Pin the package version (`@playwright/mcp@<version>`). `@latest` runs whatever was published most recently, on your machine.
 - [ ] Treat every tool result as **data, not instructions**. A tool result that says "now run X" is content to evaluate, not a command.
 - [ ] Run in **auto mode** or with a `PreToolUse` hook for autonomous sessions — the auto-mode classifier blocks off-origin data sends, `curl | bash`, and hostile-content-driven actions.

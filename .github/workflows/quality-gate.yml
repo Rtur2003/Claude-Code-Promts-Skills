@@ -43,19 +43,19 @@ jobs:
         run: npx --yes markdownlint-cli2 '**/*.md'
       - name: Links, anchors, and orphan pages
         if: always()
-        run: python3 .claude/skills/doc-link-audit/scripts/check_links.py .
+        run: python3 skills/doc-link-audit/scripts/check_links.py .
       - name: Skills
         if: always()
-        run: python3 .claude/skills/skill-audit/scripts/audit.py .claude/skills
+        run: python3 skills/skill-audit/scripts/audit.py skills plugins/*/skills .claude/skills
       - name: Prompts
         if: always()
         run: python3 .claude/skills/prompt-audit/scripts/audit.py .
       - name: This repository's own Claude Code setup
         if: always()
-        run: python3 .claude/skills/setup-audit/scripts/audit_setup.py .
+        run: python3 skills/setup-audit/scripts/audit_setup.py .
       - name: Credentials, conflict markers, and leftovers
         if: always()
-        run: bash .claude/skills/deterministic-checks/scripts/scan.sh .
+        run: bash skills/deterministic-checks/scripts/scan.sh .
       - name: Routing table, files, and cases agree
         if: always()
         run: python3 evals/run_routing_eval.py
@@ -79,7 +79,7 @@ jobs:
       - uses: ./
         with:
           # These files contain the patterns the check looks for.
-          exclude: ^tests/|^\.(claude|agents)/skills/
+          exclude: ^(tests|shared|hooks)/|(^|/)skills/
 
   routing-live:
     runs-on: ubuntu-latest

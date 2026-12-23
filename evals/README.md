@@ -4,7 +4,7 @@ Two measurements: whether the `find-prompt` routing table leads a model to the r
 
 ## What's here
 
-- `cases/find-prompt-routing.jsonl` — 49 realistic tasks, at least one for every file in the routing table of `.claude/skills/find-prompt/SKILL.md`, each with the file it should resolve to.
+- `cases/find-prompt-routing.jsonl` — 49 realistic tasks, at least one for every file in the routing table of `skills/find-prompt/SKILL.md`, each with the file it should resolve to.
 - `run_routing_eval.py` — runs two tiers:
   1. **Static** (always runs, no dependencies): checks that the table, the files, and the cases agree. Every routed file exists, every routed file has a case, and no case expects a file the table does not route to. It catches renamed prompts, rows nobody tests, and stale cases, with no API cost.
   2. **Live** (runs with `ANTHROPIC_API_KEY` or `--claude`): sends each task to `claude-haiku-5-5` with the routing table as context and checks whether the model's answer matches the expected file. This is the actual trigger-accuracy measurement — static tier alone can't catch "routes to a file that exists but is the wrong one."

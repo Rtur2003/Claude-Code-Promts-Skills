@@ -6,22 +6,22 @@ Project memory for every coding agent. `CLAUDE.md` imports this file, so edit on
 
 A Claude Code plugin named `apei` (MIT, English only) with two parts:
 
-1. **Evidence tools**: scripts bundled as skills (`.claude/skills/`), hooks (`hooks/`), review agents (`.claude/agents/`), and a GitHub Action (`action.yml`).
+1. **Evidence tools**: scripts bundled as skills (`skills/`), hooks (`hooks/`), review agents (`agents/`), and a GitHub Action (`action.yml`).
 2. **Prompt library**: Markdown under `prompts/english/`, built on the APEI cycle (Analyze, Plan, Execute, Iterate).
 
-`REPOSITORY-MAP.md` maps every directory. `.claude/skills/find-prompt/SKILL.md` holds the only routing table.
+`REPOSITORY-MAP.md` maps every directory. `skills/find-prompt/SKILL.md` holds the only routing table.
 
 ## Commands
 
 ```bash
 python3 -m unittest discover -s tests                                    # all scripts, hooks, and catalog consistency
-python3 .agents/skills/sync.py                                           # after editing a skill: refresh the copies
-python3 .claude/skills/doc-link-audit/scripts/check_links.py .           # links, anchors, orphan pages
+python3 tools/sync_shared.py                                             # after editing shared/: refresh the copies in the skills
+python3 skills/doc-link-audit/scripts/check_links.py .           # links, anchors, orphan pages
 python3 .claude/skills/prompt-audit/scripts/audit.py .                   # prompt structure and retired models
-python3 .claude/skills/skill-audit/scripts/audit.py .claude/skills       # skill frontmatter and descriptions
-python3 .claude/skills/setup-audit/scripts/audit_setup.py .              # this repository's own setup
+python3 skills/skill-audit/scripts/audit.py skills plugins/*/skills .claude/skills   # skill frontmatter and descriptions
+python3 skills/setup-audit/scripts/audit_setup.py .              # this repository's own setup
 python3 evals/run_routing_eval.py                                        # routing table, files, and cases agree; no model calls
-bash .claude/skills/deterministic-checks/scripts/scan.sh .               # credentials and leftovers
+bash skills/deterministic-checks/scripts/scan.sh .               # credentials and leftovers
 npx markdownlint-cli2 '**/*.md'
 claude plugin validate .
 ```
@@ -37,7 +37,7 @@ On Windows, use `python` instead of `python3`. `claude plugin eval . --no-publis
 - Hooks run on every tool call: no process per rule, and exit early when nothing applies.
 - Every awk file that a hook passes with `-f` must exist, or the guard blocks each call.
 - `hooks/scripts/lib/secrets.awk` and the copy in `deterministic-checks/scripts/` must be identical.
-- A script ships inside a skill whose `SKILL.md` documents it, with its limits. The exceptions are `hooks/scripts/`, `tests/`, `evals/`, and `.agents/skills/sync.py`.
+- A script ships inside a skill whose `SKILL.md` documents it, with its limits. The exceptions are `hooks/scripts/`, `tests/`, `evals/`, `shared/`, and `tools/`.
 
 ## File Naming Conventions
 
@@ -98,7 +98,7 @@ Key elements:
 ### Add a new agent prompt
 1. Create `prompts/english/agents/your-topic-prompt.md` using the template above; open with a "Use this when" line and a "Skip to" anchor list
 2. Update `prompts/english/agents/INDEX.md` (task router and catalog table with a token estimate) and `prompts/english/INDEX.md`
-3. Add a row to `.claude/skills/find-prompt/SKILL.md` and a case to `evals/cases/find-prompt-routing.jsonl`
+3. Add a row to `skills/find-prompt/SKILL.md` and a case to `evals/cases/find-prompt-routing.jsonl`
 4. Add it to the portfolio table in `README.md`, and to `llms.txt`
 
 ### Add a new project-type prompt

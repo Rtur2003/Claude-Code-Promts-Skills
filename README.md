@@ -67,7 +67,7 @@ We froze `diff-integrity` and ran it once on projects it had not been tuned on:
 - **Quiet on honest work:** 264 of 267 real commits from 11 projects, among them Express, Kafka, and scikit-learn, had no HIGH finding. Of the 3 findings, 2 were false alarms.
 - **Catches planted shortcuts:** 42 of 51, of which 34 as HIGH. All 25 skipped, deleted, or always-true tests were found. It missed 9, mostly changed expected values and early returns.
 
-The samples are small and one reader classified them. The [method, the full table, and the limits](.claude/skills/diff-integrity/SKILL.md#measured) are published with the skill.
+The samples are small and one reader classified them. The [method, the full table, and the limits](skills/diff-integrity/SKILL.md#measured) are published with the skill.
 
 **The right skill loads:** in 62 of 62 live sessions with Sonnet 5.6, and none loaded in 9 ordinary requests. We wrote the requests ourselves and corrected four descriptions along the way. [Cases and limits](plugin-evals/README.md#result).
 
@@ -81,30 +81,30 @@ Claude picks these up when they fit. You can also call them by name, for example
 
 | Skill | Answers | How |
 |---|---|---|
-| [`prove-done`](.claude/skills/prove-done/SKILL.md) | "Is it really done?" | Finds the project's own checks, runs them, and reports real exit codes with a fingerprint of the code they ran on |
-| [`diff-integrity`](.claude/skills/diff-integrity/SKILL.md) | "Did it pass because the code is right?" | Finds skipped tests, removed assertions, silenced linters, lowered thresholds, and CI steps that cannot fail |
-| [`dependency-check`](.claude/skills/dependency-check/SKILL.md) | "Does this package exist?" | Asks npm, PyPI, or crates.io, and flags typos of popular names, new packages, and install scripts |
-| [`setup-audit`](.claude/skills/setup-audit/SKILL.md) | "Why does my hook or CLAUDE.md do nothing?" | Finds dead hooks, stale commands, risky permissions, literal credentials, and what your setup costs in context |
-| [`deterministic-checks`](.claude/skills/deterministic-checks/SKILL.md) | "Is this safe to commit?" | Scans for credentials, conflict markers, debug leftovers, untracked TODOs, and large files |
+| [`prove-done`](skills/prove-done/SKILL.md) | "Is it really done?" | Finds the project's own checks, runs them, and reports real exit codes with a fingerprint of the code they ran on |
+| [`diff-integrity`](skills/diff-integrity/SKILL.md) | "Did it pass because the code is right?" | Finds skipped tests, removed assertions, silenced linters, lowered thresholds, and CI steps that cannot fail |
+| [`dependency-check`](skills/dependency-check/SKILL.md) | "Does this package exist?" | Asks npm, PyPI, or crates.io, and flags typos of popular names, new packages, and install scripts |
+| [`setup-audit`](skills/setup-audit/SKILL.md) | "Why does my hook or CLAUDE.md do nothing?" | Finds dead hooks, stale commands, risky permissions, literal credentials, and what your setup costs in context |
+| [`deterministic-checks`](skills/deterministic-checks/SKILL.md) | "Is this safe to commit?" | Scans for credentials, conflict markers, debug leftovers, untracked TODOs, and large files |
 
 ### Workflow
 
 | Skill | Use when |
 |---|---|
-| [`test-first`](.claude/skills/test-first/SKILL.md) | Adding behavior or fixing a bug. Write the test first; a script then runs it against the old code to show that it can fail |
-| [`plan-work`](.claude/skills/plan-work/SKILL.md) | A change spans several files or can be read more than one way. One page, and every step names its proof |
-| [`root-cause`](.claude/skills/root-cause/SKILL.md) | Something is broken, above all when one fix has already failed |
-| [`handoff`](.claude/skills/handoff/SKILL.md) | Ending a session with work left. The next one can check which parts of the note are still true |
-| [`find-prompt`](.claude/skills/find-prompt/SKILL.md) | You want the right specialist prompt for a task: `/apei:find-prompt add OAuth to our API` |
+| [`test-first`](skills/test-first/SKILL.md) | Adding behavior or fixing a bug. Write the test first; a script then runs it against the old code to show that it can fail |
+| [`plan-work`](skills/plan-work/SKILL.md) | A change spans several files or can be read more than one way. One page, and every step names its proof |
+| [`root-cause`](skills/root-cause/SKILL.md) | Something is broken, above all when one fix has already failed |
+| [`handoff`](skills/handoff/SKILL.md) | Ending a session with work left. The next one can check which parts of the note are still true |
+| [`find-prompt`](skills/find-prompt/SKILL.md) | You want the right specialist prompt for a task: `/apei:find-prompt add OAuth to our API` |
 
 ### Maintenance
 
 | Skill | Use when |
 |---|---|
-| [`capability-audit`](.claude/skills/capability-audit/SKILL.md) | Deciding whether to install someone else's skill, plugin, or MCP server |
-| [`skill-audit`](.claude/skills/skill-audit/SKILL.md) | A skill does not trigger, or two skills share a name |
-| [`changelog-from-commits`](.claude/skills/changelog-from-commits/SKILL.md) | Cutting a release from Conventional Commits |
-| [`doc-link-audit`](.claude/skills/doc-link-audit/SKILL.md) | Publishing Markdown docs: broken links, anchors, and orphan pages |
+| [`capability-audit`](skills/capability-audit/SKILL.md) | Deciding whether to install someone else's skill, plugin, or MCP server |
+| [`skill-audit`](skills/skill-audit/SKILL.md) | A skill does not trigger, or two skills share a name |
+| [`changelog-from-commits`](skills/changelog-from-commits/SKILL.md) | Cutting a release from Conventional Commits |
+| [`doc-link-audit`](skills/doc-link-audit/SKILL.md) | Publishing Markdown docs: broken links, anchors, and orphan pages |
 | [`prompt-audit`](.claude/skills/prompt-audit/SKILL.md) | Adding a prompt to this library |
 
 ### Review agents
@@ -113,9 +113,9 @@ Each one starts with a clean context, so it judges the code and not the story be
 
 | Agent | Job |
 |---|---|
-| [`diff-reviewer`](.claude/agents/diff-reviewer.md) | Real defects in a finished change. An empty review is a valid answer |
-| [`claim-verifier`](.claude/agents/claim-verifier.md) | Tries to prove "fixed", "tested", or "handles X" false |
-| [`security-reviewer`](.claude/agents/security-reviewer.md) | Traces untrusted input to its effect and reports only paths that work |
+| [`diff-reviewer`](agents/diff-reviewer.md) | Real defects in a finished change. An empty review is a valid answer |
+| [`claim-verifier`](agents/claim-verifier.md) | Tries to prove "fixed", "tested", or "handles X" false |
+| [`security-reviewer`](agents/security-reviewer.md) | Traces untrusted input to its effect and reports only paths that work |
 
 ### Hooks
 
@@ -150,7 +150,7 @@ jobs:
 
 The job fails on a HIGH finding. If an edit is right, write the reason next to it and it moves to an "allowed" list for the reviewer: `// @ts-ignore -- integrity-allow: vendor types are wrong, see #123`.
 
-Codex, Cursor, and other tools that read [`.agents/skills/`](.agents/skills/README.md) get the host-neutral skills from there.
+The skills are plain folders under [`skills/`](skills/), so Codex, Cursor, and other tools that read Agent Skills can use them too.
 
 ## How it compares
 

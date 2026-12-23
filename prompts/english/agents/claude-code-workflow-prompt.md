@@ -215,7 +215,7 @@ Layering when the same feature exists at multiple levels: CLAUDE.md files are ad
 | Hook not running | `/hooks` to check config; `claude --debug-file <path>` for the hook debug log |
 | MCP server not connecting | `claude mcp get <name>` for the error; see [mcp-integration-prompt](mcp-integration-prompt.md) |
 | Too many approval prompts | Allowlist safe commands; enable sandboxing; consider auto mode |
-| Config not taking effect | `/doctor`, or the [setup-audit](../../../.claude/skills/setup-audit/SKILL.md) skill for dead rules and hooks |
+| Config not taking effect | `/doctor`, or the [setup-audit](../../../skills/setup-audit/SKILL.md) skill for dead rules and hooks |
 
 ---
 

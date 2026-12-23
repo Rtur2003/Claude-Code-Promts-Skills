@@ -99,7 +99,7 @@ Agents shipped in a plugin ignore `permissionMode`, `hooks`, `mcpServers`, and `
 
 **Scope precedence** (highest first): managed settings → `--agents` CLI → `.claude/agents/` → `~/.claude/agents/` → plugin `agents/`.
 
-This repo ships three read-focused reviewers you can copy: [diff-reviewer](../../../.claude/agents/diff-reviewer.md), [claim-verifier](../../../.claude/agents/claim-verifier.md), and [security-reviewer](../../../.claude/agents/security-reviewer.md).
+This repo ships three read-focused reviewers you can copy: [diff-reviewer](../../../agents/diff-reviewer.md), [claim-verifier](../../../agents/claim-verifier.md), and [security-reviewer](../../../agents/security-reviewer.md).
 
 ### Built-in subagents
 
@@ -230,7 +230,7 @@ scope changed. Report gaps that affect correctness or the requirements — not s
 ```
 
 - `/code-review` runs the bundled correctness review and returns findings to the session.
-- Before trusting a pass that used to fail, run the [diff-integrity](../../../.claude/skills/diff-integrity/SKILL.md) skill: it reports weakened tests, thresholds, and CI checks.
+- Before trusting a pass that used to fail, run the [diff-integrity](../../../skills/diff-integrity/SKILL.md) skill: it reports weakened tests, thresholds, and CI checks.
 - The **writer / reviewer** split: session A implements, session B reviews in a clean context (no bias toward code it just wrote), A addresses the feedback.
 - The **test-first** split: one agent writes tests, another writes code to pass them.
 

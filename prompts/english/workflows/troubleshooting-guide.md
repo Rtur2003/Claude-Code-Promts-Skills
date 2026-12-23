@@ -81,8 +81,8 @@ echo "=== Docker/K8s ===" && { docker ps; kubectl get pods -A; } 2>/dev/null
 | Suspicious activity logs | Agent System + Security Audit | OWASP-based assessment |
 | Failed CI/CD pipeline | Agent System + Git & VCS | Branch, deploy troubleshooting |
 | Broken tests | Agent System + Testing | Test strategy & fix |
-| A hook, rule, or CLAUDE.md with no effect | [`setup-audit`](../../../.claude/skills/setup-audit/SKILL.md) skill | Finds dead hooks, stale commands, ignored settings |
-| Cause unknown after one failed fix | [`root-cause`](../../../.claude/skills/root-cause/SKILL.md) skill | Predict, test, then fix |
+| A hook, rule, or CLAUDE.md with no effect | [`setup-audit`](../../../skills/setup-audit/SKILL.md) skill | Finds dead hooks, stale commands, ignored settings |
+| Cause unknown after one failed fix | [`root-cause`](../../../skills/root-cause/SKILL.md) skill | Predict, test, then fix |
 | Messy codebase | Agent System + Refactoring | SAFE protocol for cleanup |
 | Missing documentation | Agent System + Documentation | CLEAR protocol |
 | Migration failure | Agent System + Migration | MIGRATE protocol with rollback |

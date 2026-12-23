@@ -30,4 +30,4 @@ runs:
         EXCLUDE: ${{ inputs.exclude }}
         DEPENDENCIES: ${{ inputs.dependencies }}
         ACTION_ROOT: ${{ github.action_path }}
-      run: bash "$ACTION_ROOT/.claude/skills/diff-integrity/scripts/ci.sh"
+      run: bash "$ACTION_ROOT/skills/diff-integrity/scripts/ci.sh"

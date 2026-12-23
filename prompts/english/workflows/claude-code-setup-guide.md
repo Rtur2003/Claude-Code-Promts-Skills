@@ -790,7 +790,7 @@ CLAUDE.md tracks:
 
 | Problem | Cause | Solution |
 |---------|-------|---------|
-| CLAUDE.md not being read | Started outside its directory tree, or excluded | Check `/context all`; run the [`setup-audit`](../../../.claude/skills/setup-audit/SKILL.md) skill |
+| CLAUDE.md not being read | Started outside its directory tree, or excluded | Check `/context all`; run the [`setup-audit`](../../../skills/setup-audit/SKILL.md) skill |
 | Hooks not firing | Invalid JSON, a matcher that never matches, a missing script or `jq` | Run the `setup-audit` skill; then `claude --debug-file hooks.log` |
 | Custom command not showing | Wrong directory or name | `.claude/skills/<name>/SKILL.md` or `.claude/commands/<name>.md` |
 | Context lost between sessions | CLAUDE.md not updated | Use `/memory` to save state |

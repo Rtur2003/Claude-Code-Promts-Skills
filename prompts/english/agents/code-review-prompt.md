@@ -28,7 +28,7 @@ git diff --stat main...HEAD
 cat [related_files]
 ```
 
-If the change touches tests, thresholds, or CI, run the [diff-integrity](../../../.claude/skills/diff-integrity/SKILL.md) skill first: it lists edits that make a check easier to pass. For a review with no knowledge of the author's reasoning, use the [diff-reviewer](../../../.claude/agents/diff-reviewer.md) agent.
+If the change touches tests, thresholds, or CI, run the [diff-integrity](../../../skills/diff-integrity/SKILL.md) skill first: it lists edits that make a check easier to pass. For a review with no knowledge of the author's reasoning, use the [diff-reviewer](../../../agents/diff-reviewer.md) agent.
 
 #### Review Checklist - Context
 - [ ] **Purpose**: What is this change trying to achieve?

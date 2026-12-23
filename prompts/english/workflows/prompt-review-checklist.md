@@ -18,7 +18,7 @@ Use this checklist for periodic prompt quality reviews.
 - [ ] Phase sections exist (`## Phase 1: …`, `## Phase 2: …`, or a single `## Phases`) with actionable `- [ ]` checklists or step lists
 - [ ] `## Remember` exists and is the final section
 - [ ] Agent prompts: a `**Use this when:**` line and a `**Skip to:**` anchor list under the subtitle, anchors resolving to real headings
-- [ ] There is a row for this prompt in `.claude/skills/find-prompt/SKILL.md`
+- [ ] There is a row for this prompt in `skills/find-prompt/SKILL.md`
 - [ ] No stale versions or Claude model IDs stated from memory (see the Currency Rule in CONTRIBUTING.md)
 
 ---

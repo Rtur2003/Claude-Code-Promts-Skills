@@ -28,7 +28,7 @@ Every prompt must contain:
 
 Project-type prompts (`prompts/english/project-types/`) may keep their `## Overview` opener; the `## Role` and protocol sections are still required.
 
-The routing table in `.claude/skills/find-prompt/SKILL.md` must have a row for every prompt.
+The routing table in `skills/find-prompt/SKILL.md` must have a row for every prompt.
 
 ### No Vague Advice Rule
 
@@ -51,7 +51,7 @@ Use this measurable checklist for prompt reviews:
 - Exit 0 = clean, 1 = finding, 2 = nothing was checked. A script that could not do its job must not look like a pass.
 - Every rule has a test for what it catches and a test for ordinary code it must leave alone.
 - Document the limits in `SKILL.md`. Never print a credential.
-- After editing a skill, run `python3 .agents/skills/sync.py`.
+- After editing a file in `shared/`, run `python3 tools/sync_shared.py`.
 
 The full rules are in [AGENTS.md](AGENTS.md).
 
@@ -83,7 +83,7 @@ Run the checks before opening the PR:
 
 ```bash
 python3 -m unittest discover -s tests
-python3 .claude/skills/doc-link-audit/scripts/check_links.py .
+python3 skills/doc-link-audit/scripts/check_links.py .
 python3 .claude/skills/prompt-audit/scripts/audit.py .
 npx markdownlint-cli2 '**/*.md'
 ```

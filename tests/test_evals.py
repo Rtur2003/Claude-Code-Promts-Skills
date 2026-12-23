@@ -70,7 +70,7 @@ class RoutingEvalTest(unittest.TestCase):
 
 class PluginEvalCasesTest(unittest.TestCase):
     def test_every_skill_has_a_case_that_should_load_it(self):
-        skills = {path.parent.name for path in (ROOT / ".claude" / "skills").glob("*/SKILL.md")}
+        skills = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")}
         graders = {path.stem.removesuffix("-fired") for path in (ROOT / "plugin-evals").glob("*/graders/*-fired.md")}
         self.assertEqual(skills, graders)
 

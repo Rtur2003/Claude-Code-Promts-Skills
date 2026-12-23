@@ -18,12 +18,17 @@ from pathlib import Path
 from test_hooks import BASH, TAIL
 
 ROOT = Path(__file__).resolve().parent.parent
-SKILLS = ROOT / ".claude" / "skills"
+SKILLS = ROOT / "skills"
 sys.dont_write_bytecode = True
 
 
+def skill_folder(name):
+    """Skills of the plugin are in skills/; the ones for contributors to this repository are in .claude/skills/."""
+    return next(folder / name for folder in (SKILLS, ROOT / ".claude" / "skills") if (folder / name).is_dir())
+
+
 def load(skill, script):
-    path = SKILLS / skill / "scripts" / script
+    path = skill_folder(skill) / "scripts" / script
     spec = importlib.util.spec_from_file_location(f"{skill.replace('-', '_')}_{path.stem}", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # dataclasses look their module up here
@@ -60,7 +65,7 @@ class TempCase(unittest.TestCase):
         subprocess.run(["git", *identity, *args], cwd=self.root, check=True, capture_output=True)
 
     def script(self, skill, name, *args):
-        path = SKILLS / skill / "scripts" / name
+        path = skill_folder(skill) / "scripts" / name
         runner = [BASH] if path.suffix == ".sh" else [sys.executable]
         return subprocess.run([*runner, path.as_posix(), *args], cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=120)
 

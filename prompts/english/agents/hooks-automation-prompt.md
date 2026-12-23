@@ -305,7 +305,7 @@ This runs the suite after every turn, including turns that changed nothing. [`pr
 
 ### When a hook seems dead
 
-1. Run `python3 .claude/skills/setup-audit/scripts/audit_setup.py` from this library: it finds missing scripts, matchers that never match, unknown events, and a missing `jq`.
+1. Run `python3 skills/setup-audit/scripts/audit_setup.py` from this library: it finds missing scripts, matchers that never match, unknown events, and a missing `jq`.
 2. Pipe a real payload in by hand: `echo '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | bash .claude/hooks/guard.sh; echo $?`
 3. Start `claude --debug-file hooks.log` and read which hooks matched and what they returned.
 

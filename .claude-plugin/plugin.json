@@ -8,12 +8,6 @@
   "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
   "license": "MIT",
   "keywords": ["verification", "code-review", "testing", "security", "hooks", "agent-skills", "prompts", "mcp"],
-  "skills": ["./.claude/skills"],
-  "agents": [
-    "./.claude/agents/claim-verifier.md",
-    "./.claude/agents/diff-reviewer.md",
-    "./.claude/agents/security-reviewer.md"
-  ],
   "network": {
     "hosts": ["registry.npmjs.org", "pypi.org", "crates.io", "api.github.com"]
   },

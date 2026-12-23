@@ -10,8 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = json.loads((ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
 MARKET = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
-SKILLS = sorted(p.parent.name for p in (ROOT / ".claude/skills").glob("*/SKILL.md"))
-AGENTS = sorted(p.stem for p in (ROOT / ".claude/agents").glob("*.md"))
+SKILLS = sorted(p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md"))
+AGENTS = sorted(p.stem for p in (ROOT / "agents").glob("*.md"))
 
 
 def read(name):
@@ -26,9 +26,6 @@ class Consistency(unittest.TestCase):
     def test_plugin_name(self):
         self.assertEqual([p["name"] for p in MARKET["plugins"]], [PLUGIN["name"]])
         self.assertIsNone(re.match(r"(claude|anthropics?|cc-plugin)-", PLUGIN["name"]), "reserved prefix; `claude plugin validate` rejects it")
-
-    def test_every_agent_is_registered(self):
-        self.assertEqual(sorted(Path(p).stem for p in PLUGIN["agents"]), AGENTS)
 
     def test_hook_scripts_exist_and_paths_are_quoted(self):
         hooks = read("hooks/hooks.json")
@@ -52,14 +49,14 @@ class Consistency(unittest.TestCase):
                     self.assertEqual(int(count), len(SKILLS))
 
     def test_secret_rules_are_the_same_in_both_places(self):
-        self.assertEqual(read("hooks/scripts/lib/secrets.awk"), read(".claude/skills/deterministic-checks/scripts/secrets.awk"))
+        self.assertEqual(read("hooks/scripts/lib/secrets.awk"), read("skills/deterministic-checks/scripts/secrets.awk"))
 
-    def test_cross_agent_copies_are_current(self):
-        result = subprocess.run([sys.executable, str(ROOT / ".agents/skills/sync.py"), "--check"], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout + "run: python .agents/skills/sync.py")
+    def test_copies_of_shared_code_are_current(self):
+        result = subprocess.run([sys.executable, str(ROOT / "tools/sync_shared.py"), "--check"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + "run: python tools/sync_shared.py")
 
     def test_shell_and_awk_files_use_unix_line_endings(self):
-        for folder in ("hooks", ".claude", ".agents"):
+        for folder in ("hooks", "skills", "plugins", ".claude"):
             for path in (*(ROOT / folder).rglob("*.sh"), *(ROOT / folder).rglob("*.awk")):
                 with self.subTest(file=path.name):
                     self.assertNotIn(b"\r\n", path.read_bytes())

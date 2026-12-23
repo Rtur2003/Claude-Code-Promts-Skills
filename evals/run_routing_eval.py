@@ -28,7 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 PROMPTS_ROOT = os.path.join(REPO_ROOT, 'prompts', 'english')
 CASES_FILE = os.path.join(os.path.dirname(__file__), 'cases', 'find-prompt-routing.jsonl')
-ROUTING_TABLE_FILE = os.path.join(REPO_ROOT, '.claude', 'skills', 'find-prompt', 'SKILL.md')
+ROUTING_TABLE_FILE = os.path.join(REPO_ROOT, 'skills', 'find-prompt', 'SKILL.md')
 
 
 def load_cases():
