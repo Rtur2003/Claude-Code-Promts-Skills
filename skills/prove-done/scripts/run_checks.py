@@ -2,197 +2,41 @@
 """Finds the checks a project already defines, runs them, and prints their real exit codes.
 
     run_checks.py                    list the checks it found; runs nothing
-    run_checks.py --run              run all of them
+    run_checks.py --run              run all of them, except those that change files or need more than this machine
     run_checks.py --run test lint    run only the checks with these labels
     run_checks.py --run --cmd "npm run test:e2e"    add a command it did not find
 
 The script adds no pipes of its own. A command that hides its exit code, such as `jest || true` or
-`npm test | tail`, is marked, and a 0 from it does not count as a pass.
-The fingerprint identifies the exact working tree that was checked: if the code changes
-afterwards, the fingerprint changes and the evidence no longer applies.
-Exit code: 0 = every check passed, 1 = a check failed, 2 = nothing ran, or a
-check that hides its exit code returned 0.
+`npm test | tail`, is marked, and a 0 from it does not count as a pass. The same holds for a test command
+that ran no tests or skipped every one. The fingerprint identifies the exact working tree that was checked: if the code
+changes afterwards, the fingerprint changes and the evidence no longer applies.
+Exit code: 0 = every check passed, 1 = a check failed, 2 = nothing ran, or a 0 proves nothing because the
+check hides its exit code or ran no tests, or a label that you named does not exist.
 Standard library only.
 """
 
 import argparse
 import hashlib
-import json
 import os
 import re
-import shutil
 import subprocess
 import sys
-import time
 
-try:
-    import tomllib
-except ImportError:
-    tomllib = None
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-SCRIPT_LABELS = [
-    ("typecheck", ("typecheck", "type-check", "check-types", "types", "tsc")),
-    ("lint", ("lint", "lint:check", "eslint")),
-    ("format", ("format:check", "fmt:check", "prettier:check", "check:format")),
-    ("test", ("test", "test:unit", "unit", "test:ci")),
-    ("build", ("build",)),
-    ("check", ("check", "verify", "validate")),
-]
-WATCHERS = re.compile(r"--watch(?!=false)|\bwatch\b|\bnext dev\b|\bvite\s*$|\bvitest\s*$")
+from check_table import Check, ci_commands, discover, manifests  # noqa: E402
+import apei_report  # noqa: E402
+from apei_report import json_text, say, write  # noqa: E402
+from testrun import OUTPUT_LIMIT, excerpt, hidden_exit, is_check, mask_command, nothing_ran, run, stop_on_signals  # noqa: E402
 
-
-NO_OP = r"(?:true|:|exit 0|echo\b[^;|&]*)"
-REPORTER = re.compile(r"\|\s*(?:npx\s+)?(?:tap-[\w-]+|faucet)\b[^|]*$")  # these exit non-zero when a test failed
-
-
-def hidden_exit(command):
-    """Why a 0 from this command proves nothing, or None. Only the last step decides the exit code."""
-    plain = re.sub(r"'[^']*'|\"[^\"]*\"", "Q", command)
-    steps = re.split(r"(&&|;|\n)", plain.strip().rstrip(";"))
-    last = steps[-1].strip()
-    if re.search(r"\|\|\s*" + NO_OP + r"\s*$", last) or len(steps) > 2 and steps[-2] != "&&" and re.fullmatch(NO_OP, last):
-        return "always exits 0"
-    if re.search(r"(?<!\|)\|(?!\|)", last) and "pipefail" not in plain and not REPORTER.search(last):
-        return "a pipe replaces its exit code"
-    return None
-
+# --- Judging ------------------------------------------------------------------------------
 
 def hidden_check(check):
-    _, command, source, _ = check
-    return hidden_exit(command) or (hidden_exit(source.split(": ", 1)[1]) if source.startswith("package.json: ") else None)
+    return hidden_exit(check.command) or next((reason for body in check.bodies if (reason := hidden_exit(body))), None)
 
 
-def read(path):
-    try:
-        with open(path, encoding="utf-8-sig", errors="replace") as handle:
-            return handle.read()
-    except OSError:
-        return ""
-
-
-def node_checks(root):
-    try:
-        data = json.loads(read(os.path.join(root, "package.json")) or "{}")
-    except ValueError:
-        return []
-    scripts = data.get("scripts") if isinstance(data, dict) else None
-    if not isinstance(scripts, dict):
-        return []
-    manager = str(data.get("packageManager", "")).split("@")[0]
-    if not manager:
-        locks = (("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"), ("bun.lock", "bun"), ("bun.lockb", "bun"))
-        manager = next((tool for lock, tool in locks if os.path.exists(os.path.join(root, lock))), "npm")
-    found = []
-    for label, names in SCRIPT_LABELS:
-        for name in names:
-            body = scripts.get(name, "")
-            if not isinstance(body, str) or not body or "no test specified" in body:
-                continue
-            # A bare `vitest` watches for changes and would never exit.
-            prefix = "CI" if WATCHERS.search(body) else ""
-            found.append((label, f"{manager} run {name}", f"package.json: {body}", prefix))
-            break
-    return found
-
-
-def python_test_style(root):
-    """"pytest", "unittest", or None when tests/ holds no Python tests."""
-    style = None
-    for folder, dirs, files in os.walk(os.path.join(root, "tests")):
-        dirs[:] = [d for d in dirs if d not in ("node_modules", "__pycache__", ".venv")]
-        for name in files:
-            if re.fullmatch(r"test_.*\.py|.*_test\.py", name):
-                if not re.search(r"^\s*(?:import|from) unittest\b(?!\.mock)", read(os.path.join(folder, name)), re.M):
-                    return "pytest"
-                style = "unittest"
-    return style
-
-
-def names_pytest(root):
-    """True when the project lists pytest as a dependency or configures it outside pyproject.toml."""
-    if "[pytest]" in read(os.path.join(root, "tox.ini")):
-        return True
-    files = [n for n in os.listdir(root) if re.fullmatch(r".*requirements.*\.(txt|in)|pyproject\.toml|setup\.(py|cfg)|Pipfile", n)]
-    return any(re.search(r"(?:^|[\s\"'\[])pytest\s*(?:$|[\"'=<>~!,;\[\]])", read(os.path.join(root, n)), re.M) for n in files)
-
-
-def python_checks(root):
-    text = read(os.path.join(root, "pyproject.toml"))
-    tool = {}
-    if text and tomllib:
-        try:
-            tool = tomllib.loads(text).get("tool", {})
-        except (ValueError, AttributeError):
-            pass
-    exists = lambda *names: any(os.path.exists(os.path.join(root, name)) for name in names)
-    setup_cfg = read(os.path.join(root, "setup.cfg"))
-    runner = "uv run " if exists("uv.lock") else "poetry run " if exists("poetry.lock") else ""
-    found = []
-    if "mypy" in tool or exists("mypy.ini", ".mypy.ini") or "[mypy]" in setup_cfg:
-        found.append(("typecheck", f"{runner}mypy .", "mypy configuration", ""))
-    elif "pyright" in tool or exists("pyrightconfig.json"):
-        found.append(("typecheck", f"{runner}pyright", "pyright configuration", ""))
-    if "ruff" in tool or exists("ruff.toml", ".ruff.toml"):
-        found.append(("lint", f"{runner}ruff check .", "ruff configuration", ""))
-    if "pytest" in tool or exists("pytest.ini", "conftest.py", "tests/conftest.py") or "[tool:pytest]" in setup_cfg:
-        found.append(("test", f"{runner}pytest -q", "pytest configuration", ""))
-    else:
-        style = python_test_style(root)
-        if style and (style == "pytest" or names_pytest(root)):
-            found.append(("test", f"{runner}pytest -q", "tests/ directory", ""))
-        elif style:
-            python = "python" if runner or shutil.which("python") else "python3"
-            found.append(("test", f"{runner}{python} -m unittest discover -s tests", "tests/ directory", ""))
-    return found
-
-
-def other_checks(root):
-    exists = lambda name: os.path.exists(os.path.join(root, name))
-    files = os.listdir(root)
-    found = []
-    if exists("Cargo.toml"):
-        found += [("lint", "cargo clippy --all-targets -- -D warnings", "Cargo.toml", ""), ("test", "cargo test", "Cargo.toml", "")]
-    if exists("go.mod"):
-        found += [("lint", "go vet ./...", "go.mod", ""), ("test", "go test ./...", "go.mod", "")]
-    if any(name.endswith((".sln", ".slnx", ".csproj")) for name in files):
-        found.append(("test", "dotnet test", "solution or project file", ""))
-    if exists("gradlew") or exists("gradlew.bat"):
-        found.append(("test", "gradlew.bat check" if os.name == "nt" else "./gradlew check", "Gradle wrapper", ""))
-    elif exists("pom.xml"):
-        found.append(("test", "mvn -q verify", "pom.xml", ""))
-    if exists("Gemfile") and exists("spec"):
-        found.append(("test", "bundle exec rspec", "spec/ directory", ""))
-    if exists("mix.exs"):
-        found.append(("test", "mix test", "mix.exs", ""))
-    if exists("pubspec.yaml"):
-        tool = "flutter" if "sdk: flutter" in read(os.path.join(root, "pubspec.yaml")) else "dart"
-        found += [("lint", f"{tool} analyze", "pubspec.yaml", ""), ("test", f"{tool} test", "pubspec.yaml", "")]
-    if exists("Package.swift"):
-        found.append(("test", "swift test", "Package.swift", ""))
-    try:
-        composer = json.loads(read(os.path.join(root, "composer.json")) or "{}").get("scripts") or {}
-    except (ValueError, AttributeError):
-        composer = {}
-    found += [(name, f"composer run {name}", "composer.json", "") for name in ("lint", "test") if name in composer]
-    return found
-
-
-def task_runner_checks(root, have):
-    found = []
-    for filename, tool in (("Makefile", "make"), ("justfile", "just")):
-        targets = {name for line in re.findall(r"^([A-Za-z][\w \t.-]*):(?!=)", read(os.path.join(root, filename)), re.M) for name in line.split()}
-        for name in ("typecheck", "lint", "test", "check", "build"):
-            if name in targets and name not in have:
-                found.append((name, f"{tool} {name}", filename, ""))
-                have.add(name)
-    return found
-
-
-def discover(root):
-    found = node_checks(root) + python_checks(root) + other_checks(root)
-    found += task_runner_checks(root, {label for label, *_ in found})
-    return found
-
+# --- Evidence ----------------------------------------------------------------------------
 
 def fingerprint(root):
     """Hash of HEAD plus every tracked change and untracked file, or None outside git."""
@@ -204,11 +48,11 @@ def fingerprint(root):
         return None
     digest = hashlib.sha256(head.stdout)
     digest.update(git("diff", "HEAD", "--binary", "--no-ext-diff").stdout)
+    top = git("rev-parse", "--show-toplevel").stdout.decode("utf-8", "surrogateescape").strip()
     for name in sorted(git("ls-files", "--others", "--exclude-standard", "-z", "--full-name").stdout.split(b"\0")):
         if name:
             digest.update(name)
             try:
-                top = git("rev-parse", "--show-toplevel").stdout.decode().strip()
                 with open(os.path.join(top, os.fsdecode(name)), "rb") as handle:
                     digest.update(hashlib.sha256(handle.read()).digest())
             except OSError:
@@ -216,31 +60,48 @@ def fingerprint(root):
     return digest.hexdigest()[:12]
 
 
-def stop_tree(process):
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
-    else:
-        import signal
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+def judge_result(check, code, output, empty=None):
+    """"failed", "hidden", "empty", or "passed"."""
+    empty = check.label in ("test", "custom", "check") and (nothing_ran(output) if empty is None else empty)
+    if code == 0:
+        return "hidden" if hidden_check(check) else "empty" if empty else "passed"
+    return "empty" if code == 5 and empty else "failed"  # pytest and unittest return 5 when they collect nothing
 
 
-def run(command, root, timeout):
-    started = time.monotonic()
-    process = subprocess.Popen(
-        command, cwd=root, shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        env={**os.environ, "CI": "true"}, start_new_session=os.name != "nt",
-    )
-    try:
-        output = process.communicate(timeout=timeout)[0]
-        code = process.returncode
-    except subprocess.TimeoutExpired:
-        stop_tree(process)
-        output = process.communicate()[0]
-        code = None
-    return code, time.monotonic() - started, output.decode("utf-8", "replace")
+# --- Output ----------------------------------------------------------------------------------
+
+def show_problems(problems):
+    for problem in problems:
+        say(problem if problem.startswith("no check is labelled") else f"cannot read {problem}")
+
+
+def show_nothing(root, problems):
+    say("no checks found. Pass one with --cmd, or state that this change is not verified.")
+    show_problems(problems)
+    seen = manifests(root)
+    if seen:
+        say(f"manifests: {', '.join(seen[:12])}" + (f" and {len(seen) - 12} more" if len(seen) > 12 else ""))
+    commands = ci_commands(root)
+    likely = [item for item in commands if is_check(item[1]) and not re.search(r"\$\{\{|--(help|version)\b", item[1])]
+    if likely:
+        say("commands in the CI configuration that look like checks (read them, then pass one with --cmd):")
+        for name, command in likely[:15]:
+            say(f"  {mask_command(command)[:140]}   ({name})")
+
+
+def show_list(checks, notes, problems):
+    for check in checks:
+        extra = "  runs with CI=true" if check.note else ""
+        say(f"{check.label:<10} {mask_command(check.command):<45} ({mask_command(' '.join(check.source.split()))[:120]}){extra}")
+    for check in checks:
+        if check.hold:
+            say(f"not run unless named: `{mask_command(check.command)}`: {check.hold}")
+        if hidden_check(check):
+            say(f"warning: `{mask_command(check.command)}`: {hidden_check(check)}; a 0 from it proves nothing")
+    show_problems(problems)
+    for note in notes:
+        say(f"note: {note}")
+    say("nothing was run; add --run to execute")
 
 
 def main():
@@ -253,70 +114,87 @@ def main():
     parser.add_argument("--tail", type=int, default=25, help="output lines shown for a failure (default 25)")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     args = parser.parse_args()
+    stop_on_signals()
 
     if not os.path.isdir(args.root):
         print(f"error: {args.root} is not a directory", file=sys.stderr)
         return 2
-    checks = discover(args.root)
+    notes, problems = [], []
+    checks = discover(args.root, notes, problems)
+    known = list(dict.fromkeys(check.label for check in checks))
+    unknown = [label for label in dict.fromkeys(args.labels) if label not in known]
     if args.labels:
-        unknown = [label for label in args.labels if label not in {c[0] for c in checks}]
-        checks = [c for c in checks if c[0] in args.labels]
-        for label in unknown:
-            print(f"warning: no check labelled '{label}' was found", file=sys.stderr)
-    checks += [("custom", command, "--cmd", "") for command in args.cmd]
+        checks = [check for check in checks if check.label in args.labels]
+        problems += [f"no check is labelled '{label}'. Labels in this project: {', '.join(known)}" for label in unknown if known]
+    checks += [Check("custom", command, "--cmd") for command in args.cmd]
 
     if not checks:
-        print("no checks found. Pass one with --cmd, or state that this change is not verified.")
+        if known and not args.json:
+            show_problems(problems)
+            say("nothing was run")
+        elif args.json:
+            write(json_text({"results": [], "passed": False, "problems": problems, "manifests": manifests(args.root),
+                              "candidates": [mask_command(command) for _, command in ci_commands(args.root) if is_check(command)]} if args.run else []))
+        else:
+            show_nothing(args.root, problems)
         return 2
     if not args.run:
         if args.json:
-            print(json.dumps([{"label": c[0], "command": c[1], "source": c[2], "hides_exit_code": hidden_check(c)} for c in checks], indent=2))
+            write(json_text([{"label": c.label, "command": mask_command(c.command), "source": mask_command(c.source), "hides_exit_code": hidden_check(c), "not_run_because": c.hold or None} for c in checks]))
         else:
-            for label, command, source, note in checks:
-                print(f"{label:<10} {command:<45} ({source}){'  runs with CI=true' if note else ''}")
-            for check in checks:
-                if hidden_check(check):
-                    print(f"warning: `{check[1]}` {hidden_check(check)}; a 0 from it proves nothing")
-            print("nothing was run; add --run to execute")
+            show_list(checks, notes, problems)
         return 0
 
+    held = [check for check in checks if check.hold and check.label not in args.labels]
+    checks = [check for check in checks if check not in held]
     before = fingerprint(args.root)
     results = []
     for check in checks:
-        label, command = check[:2]
-        code, seconds, output = run(command, args.root, args.timeout)
-        results.append({"label": label, "command": command, "exit_code": code, "seconds": round(seconds, 1), "hides_exit_code": hidden_check(check), "output": output})
+        done = run(check.command, args.root, args.timeout)
+        verdict = judge_result(check, done.code, done.text, done.empty)
+        results.append({"label": check.label, "command": mask_command(check.command), "exit_code": done.code, "seconds": round(done.seconds, 1), "verdict": verdict,
+                        "hides_exit_code": hidden_check(check), "no_tests": done.empty if verdict == "empty" else None, "too_much_output": done.flooded,
+                        "left_process": done.left, "output": excerpt(done.text, args.tail)})
     after = fingerprint(args.root)
-    failed = [r for r in results if r["exit_code"] != 0]
-    unproven = [r for r in results if r["exit_code"] == 0 and r["hides_exit_code"]]
-    status = 1 if failed else 2 if unproven else 0
+    verdicts = [result["verdict"] for result in results]
+    status = 1 if "failed" in verdicts else 2 if not results or problems or set(verdicts) != {"passed"} else 0
 
     if args.json:
-        for result in results:
-            result["output"] = "\n".join(result["output"].splitlines()[-args.tail:])
-        print(json.dumps({"fingerprint": before, "tree_changed_during_run": before != after, "results": results, "passed": status == 0}, indent=2))
+        write(json_text({"fingerprint": before, "tree_changed_during_run": before != after, "results": results, "passed": status == 0, "problems": problems,
+                          "not_run": [{"label": c.label, "command": mask_command(c.command), "reason": c.hold} for c in held]}))
         return status
 
-    for result in failed:
-        print(f"--- {result['command']}: last {args.tail} lines")
-        print("\n".join(result["output"].splitlines()[-args.tail:]))
-        print()
-    print("| Check | Command | Exit code | Time |")
-    print("|---|---|---|---|")
     for result in results:
-        code = "timed out" if result["exit_code"] is None else result["exit_code"]
+        if result["verdict"] in ("failed", "empty"):
+            say(f"--- {result['command']}: errors and last lines, {args.tail} at most")
+            say(result["output"])
+            say("")
+    if results:
+        say("| Check | Command | Exit code | Time |")
+        say("|---|---|---|---|")
+    for result in results:
+        words = {"hidden": " (hidden)", "empty": f" ({result['no_tests']})"}
+        code = "stopped" if result["too_much_output"] else "timed out" if result["exit_code"] is None else result["exit_code"]
         shown = result["command"].replace("|", "\\|")
-        print(f"| {result['label']} | `{shown}` | {code}{' (hidden)' if result in unproven else ''} | {result['seconds']}s |")
-    print()
+        say(f"| {result['label']} | `{shown}` | {code}{words.get(result['verdict'], '')} | {result['seconds']}s |")
+    say("")
     if before:
-        print(f"working tree fingerprint: {before}" + ("  (the checks modified files; re-run on the final tree)" if before != after else ""))
-    for result in unproven:
-        print(f"warning: `{result['command']}` {result['hides_exit_code']}, so its 0 is not a pass. Run the underlying command directly")
-    print(f"{len(results) - len(failed) - len(unproven)} of {len(results)} check(s) passed")
+        say(f"working tree fingerprint: {before}" + ("  (the checks modified files; re-run on the final tree)" if before != after else ""))
+    for result in results:
+        if result["verdict"] == "hidden":
+            say(f"warning: `{result['command']}`: {result['hides_exit_code']}, so its 0 is not a pass. Run the underlying command directly")
+        if result["verdict"] == "empty":
+            say(f"warning: `{result['command']}`: {result['no_tests']}, so it proves nothing")
+        if result["too_much_output"]:
+            say(f"note: `{result['command']}` printed more than {OUTPUT_LIMIT // 1_000_000} MB and was stopped. If that is normal for it, send the output to a file")
+        if result["left_process"]:
+            say(f"note: `{result['command']}` left a process running; it was stopped")
+    for check in held:
+        say(f"not run: `{mask_command(check.command)}`: {check.hold}. Name its label to run it")
+    show_problems(problems)
+    say(f"{verdicts.count('passed')} of {len(results)} check(s) passed" + (f", {len(held)} not run" if held else ""))
     return status
 
 
 if __name__ == "__main__":
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.exit(main())
+    apei_report.run(main)

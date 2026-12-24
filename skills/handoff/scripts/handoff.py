@@ -18,6 +18,9 @@ import re
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True
+import apei_report  # noqa: E402
+
 STATE = re.compile(r"<!-- handoff-state (\{.*\}) -->")
 PATH = re.compile(r"`((?:[\w.-]+/)+[\w.-]+\.[A-Za-z]\w*)(?::\d+)?`")
 
@@ -137,7 +140,7 @@ def new(root, note):
     with open(note, "w", encoding="utf-8", errors="replace", newline="\n") as handle:
         handle.write("\n".join(lines) + "\n\n" + SECTIONS)
     exclude(root, note)
-    print(f"wrote {note}; replace every <...> with what the next session needs")
+    apei_report.say(f"wrote {note}; replace every <...> with what the next session needs")
     return 0
 
 
@@ -156,7 +159,7 @@ def check(root, note):
         then = json.loads(match.group(1))
         old_files = dict(then["files"])
         old_head, old_branch = then["head"], then["branch"]
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         raise CannotCheck(f"the state recorded in {note} is damaged")
     now, problems = state(root, note), []
 
@@ -170,6 +173,8 @@ def check(root, note):
             problems.append(f"{len(log)} new commit(s): " + "; ".join(log[:5]) + ("; ..." if len(log) > 5 else ""))
         elif not old_head:
             problems.append("the repository had no commits yet, and has now")
+        elif git(root, "rev-parse", "--is-shallow-repository", check=False) == "true":
+            problems.append("the commit it was written on is not in this shallow clone; run git fetch --unshallow to see what came after it")
         else:
             problems.append("the commit it was written on is not part of the current branch")
     for path in sorted(set(old_files) | set(now["files"])):
@@ -182,13 +187,13 @@ def check(root, note):
         problems.append(f"{blanks} section(s) were never filled in")
 
     for problem in problems[:30]:
-        print(f"- {problem}")
+        apei_report.say(f"- {problem}")
     if len(problems) > 30:
-        print(f"- and {len(problems) - 30} more")
+        apei_report.say(f"- and {len(problems) - 30} more")
     for path in sorted(set(PATH.findall(text)) - set(old_files))[:10]:
         if not path.startswith(".") and not os.path.exists(os.path.join(root, path)):
-            print(f"  for information: `{path}` is mentioned but does not exist (a planned file, or one that is gone)")
-    print("the note no longer matches; check the points above before acting on it" if problems else "the repository is as the note describes")
+            apei_report.say(f"  for information: `{path}` is mentioned but does not exist (a planned file, or one that is gone)")
+    apei_report.say("the note no longer matches; check the points above before acting on it" if problems else "the repository is as the note describes")
     return 1 if problems else 0
 
 
@@ -207,6 +212,4 @@ def main():
 
 
 if __name__ == "__main__":
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.exit(main())
+    apei_report.run(main)

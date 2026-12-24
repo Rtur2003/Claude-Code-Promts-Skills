@@ -1,44 +1,72 @@
 ---
 name: skill-audit
-description: Use when a skill never triggers or Claude does not use it, before adding a new skill (to check for a name collision), during periodic cleanup of an accumulated skills directory, or when asked to review skill quality — checks frontmatter validity, description quality against Skill Discovery Optimization conventions, body size, and cross-scope name collisions.
+description: "Checks skills for what keeps them from loading or being chosen: broken frontmatter, misspelled fields, missing files, name clashes, descriptions that are cut off or nearly alike, and listing cost. Use when a skill never triggers, when the wrong skill loads, or before adding or publishing skills."
+argument-hint: "[skills folder ...] [--portable]"
+allowed-tools: Bash(python "${CLAUDE_SKILL_DIR}/scripts/audit.py" *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/audit.py" *)
 ---
 
-# Skill Audit
+# Skill audit
 
-## Overview
+A skill fails in silence. With broken frontmatter it loads without a description, a misspelled field is ignored, and a skill one folder too deep does not exist. This script finds the faults that need no model to see, adds up what the descriptions cost in every session, and names the pairs that Claude could confuse.
 
-Skills accumulate. Every description is loaded into every session, and a skill installed at both the personal and project scope with the same name fails silently — the higher-precedence one wins and the other never fires, with no error anywhere. This script checks the mechanical properties that predict a skill working or silently failing: valid frontmatter, a description that leads with the trigger (not a workflow summary), a body under the token-efficiency guideline, and no name collision across scopes.
-
-**Core principle:** A skill that never triggers and a skill that doesn't exist have the same effect on the user, but only one of them is visible in a directory listing. This script finds the invisible kind.
-
-## Usage
+## Run it
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR}/scripts/audit.py" [skills_dir ...]
+python3 "${CLAUDE_SKILL_DIR}/scripts/audit.py"                              # .claude/skills and your personal skills
+python3 "${CLAUDE_SKILL_DIR}/scripts/audit.py" path/to/plugin/skills        # or a single skill, a plugin, a repository
+python3 "${CLAUDE_SKILL_DIR}/scripts/audit.py" --portable skills            # also for claude.ai, the Skills API, other agents
 ```
 
-With no arguments, checks `.claude/skills/` (project) and `~/.claude/skills/` (personal) if they exist. Pass explicit paths to also check a plugin's `skills/` directory (plugin skill dirs aren't auto-discovered, since a plugin's install location varies). Exit code 0 = clean, 1 = findings, 2 = no skill was found, so nothing was checked.
+On Windows, run `python` instead of `python3`. Outside Claude Code, `${CLAUDE_SKILL_DIR}` is the folder of this file. The script is read-only and offline. Your personal skills are in `~/.claude/skills`, or in `$CLAUDE_CONFIG_DIR/skills` when that variable is set.
 
-```bash
-python3 "${CLAUDE_SKILL_DIR}/scripts/audit.py" .claude/skills ~/.claude/skills ./my-plugin/skills
-```
+Exit code 0 = no HIGH finding, 1 = HIGH finding (with `--strict` also MEDIUM), 2 = no skill was found or a file could not be read.
 
-## What it checks
+## What it finds
 
-| Check | Why it matters |
-|---|---|
-| Frontmatter parses | With malformed YAML, Claude Code loads the body with empty metadata: `/name` still works, but Claude cannot match the description, so the skill never fires on its own |
-| `name` field matches directory name | The command comes from the directory name for personal/project skills; a mismatched `name` field is almost always a copy-paste leftover from another skill |
-| Description opens with a trigger phrase | Per Skill Discovery Optimization: "Route the task and adopt it as your instructions" (what it does) trains the model to act on the summary instead of reading the body; "Use when the user names a task" (when to fire) doesn't |
-| Description doesn't summarize the workflow | A description that describes the *process* ("dispatches a subagent per task, reviews between each") gives the model a shortcut that has been observed to cause it to skip steps the actual skill body specifies |
-| Description length | Over 1024 characters fails the Agent Skills spec limit; Claude Code cuts the listing at 1,536 characters including `when_to_use` |
-| Body word count | Past ~2000 words (~500 lines), token cost per invocation is high enough that a reference file loaded on demand almost always beats keeping everything inline |
-| Cross-scope name collisions | Two `SKILL.md` files with the same `name` (or same directory name) at different scopes — one always wins, the other never triggers, and nothing tells you which |
+| Severity | Rules | Meaning |
+|---|---|---|
+| HIGH | `invalid-yaml`, `no-frontmatter`, `missing-description`, `not-utf8`, `refused-name`, `reserved-name` | Claude cannot match the skill to a request, or it does not load |
+| HIGH | `missing-file`, `shadowed-skill` | A link leads nowhere; a personal skill of the same name wins over the project's |
+| MEDIUM | `misspelled-field`, `listing-cut`, `description-length`, `overlapping-description` | It loads, but Claude lacks the words to choose it, or never sees them |
+| MEDIUM | `nested-skill`, `duplicate-name`, `builtin-name`, `listing-budget` | Wrong depth, two owners of one name, or more description text than the listing holds |
+| LOW | `missing-when`, `missing-what`, `lists-steps`, `first-person`, `long-body`, `name-mismatch`, `name-format`, `angle-brackets` | Advice from the docs; decide case by case |
 
-## What it does not check
+With `--portable`, fields and names outside the Agent Skills format become HIGH, because uploads refuse the file.
 
-Whether the skill's *instructions* are correct, whether it actually gets invoked on the prompts it should (that requires running real scenarios — see the with-skill/without-skill baseline in [`agent-skills-prompt.md`](../../prompts/english/agents/agent-skills-prompt.md)), or whether supporting files referenced from the body actually exist and are useful. This script catches the mechanical failure modes; it is not a substitute for testing trigger accuracy.
+## How to act on it
+
+1. **The skill never fires.** Fix HIGH first. Then read the description as a user would type: purpose first, then "Use when ..." with their words, not yours. The docs ask for both halves, in the third person.
+2. **The wrong skill fires.** Look at "Closest descriptions" at the end of the output. Say in each of the two when to take the other, or merge them.
+3. **Too many skills.** The listing holds about 1% of the context window for all skills together, and descriptions of the least-used skills are dropped first. Names stay. Shorten the most expensive entries, or set `disable-model-invocation: true` on skills that only people start.
+4. **Keep a finding you disagree with** by writing `# apei-allow: reason` on the line above it in the frontmatter.
+
+Do not rewrite a description that already works because of a LOW finding.
+
+## Facts that are easy to get wrong
+
+Read on 24 December 2026 in the [skills reference](https://code.claude.com/docs/en/skills).
+
+- `when_to_use` has underscores; every other field has hyphens. Subagents write `disallowedTools`, skills write `disallowed-tools`. `tools:` does nothing in a skill.
+- `name` in the frontmatter now sets the command. The folder name works as well.
+- A personal skill beats a project skill of the same name. Plugin skills never collide, because the plugin name comes first.
+- The validator of Claude Code 2.1.357 accepts an unquoted colon followed by a space in a description, but claude.ai uploads and other agents may not. Quote the value.
+- Skills that you add on claude.ai are synced to `~/.claude/skills/synced/` and get the prefix `anthropic-skills:`, so they never collide with yours. They cost listing space too. The script counts them and does not judge them, because you change them on claude.ai.
+- Limits: name 64, description 1,024 (Agent Skills format), description plus `when_to_use` 1,536 (cut in the listing), body under 500 lines.
+
+## Related tools
+
+`/doctor` estimates the listing cost of a running session and `/skill-doctor` shows which skills are used; neither runs in CI. `claude plugin validate <folder>` also parses the frontmatter, but does not report misspelled fields, missing files, or missing halves of a description.
+
+## Limits
+
+- It cannot tell whether Claude picks the skill. Write an eval with the requests users type and run `claude plugin eval`.
+- Word overlap is not meaning. Two skills with different words for the same job are not reported. The 0.85 limit reported 12 pairs among 6,964 skills in 76 public collections; about half were true doubles, the rest template siblings such as one skill per file format.
+- Descriptions that are not in English are not judged for their halves.
+- Skills in managed settings are not read.
+- `missing-when` looks for words such as "Use when". Of 11,819 different public descriptions, 4,562 have none, and many of those are clear without it. That is why it is only LOW.
+
+Measured on 23 December 2026 on 97 public repositories with 20,765 skill files, many of them copies: 357 HIGH findings (344 links to missing files, 10 files without frontmatter, 3 without a description). Of 36 broken links read by hand, 2 were false: files that the skill writes itself. On 6 repositories that were not used for tuning (300 skills): 0 HIGH, 8 MEDIUM.
 
 ## Remember
 
-> A clean audit means the skill is *structurally* capable of working. It says nothing about whether it triggers on the right prompts or produces the right output — that's a separate, behavioral test, not a static one.
+> A clean result means that the skill can work. Whether it fires on the right requests is a test you still have to run.

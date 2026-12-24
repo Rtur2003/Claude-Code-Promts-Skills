@@ -9,15 +9,35 @@ inputs:
   base:
     description: Git ref to compare with. Defaults to the pull request's base branch.
     default: ""
+  checks:
+    description: >-
+      Checks to run, separated by spaces: diff-integrity, dependency-check, workflow-audit, migration-check,
+      privacy-check, locale-check, a11y-check, claude-api-scan.
+    default: "diff-integrity dependency-check"
   strict:
     description: Set to "true" to fail on MEDIUM findings as well.
     default: "false"
   exclude:
-    description: Regular expression of paths to ignore, such as test fixtures.
+    description: Regular expression of paths that every check ignores, such as test fixtures.
+    default: ""
+  fail-on-allow:
+    description: Set to "true" to fail when the pull request adds an integrity-allow mark, so that a person has to accept it.
+    default: "false"
+  annotations:
+    description: Set to "false" to stop marking the findings on the changed lines.
+    default: "true"
+  sarif-file:
+    description: Path to write a SARIF file to, for github/codeql-action/upload-sarif. Written on failure too.
     default: ""
   dependencies:
     description: Set to "false" to skip the package registry lookups.
     default: "true"
+  private:
+    description: Package name patterns, separated by spaces, that are never sent to a public registry, such as "@acme/*".
+    default: ""
+  osv:
+    description: Set to "true" to ask osv.dev about known vulnerabilities in the added versions.
+    default: "false"
 
 runs:
   using: composite
@@ -26,8 +46,14 @@ runs:
       env:
         BASE: ${{ inputs.base }}
         BASE_REF: ${{ github.base_ref }}
+        CHECKS: ${{ inputs.checks }}
         STRICT: ${{ inputs.strict }}
         EXCLUDE: ${{ inputs.exclude }}
+        FAIL_ON_ALLOW: ${{ inputs.fail-on-allow }}
+        ANNOTATIONS: ${{ inputs.annotations }}
+        SARIF_FILE: ${{ inputs.sarif-file }}
         DEPENDENCIES: ${{ inputs.dependencies }}
+        PRIVATE: ${{ inputs.private }}
+        OSV: ${{ inputs.osv }}
         ACTION_ROOT: ${{ github.action_path }}
       run: bash "$ACTION_ROOT/skills/diff-integrity/scripts/ci.sh"

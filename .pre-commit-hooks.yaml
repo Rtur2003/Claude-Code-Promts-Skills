@@ -1,0 +1,39 @@
+# Hooks for https://pre-commit.com. In the .pre-commit-config.yaml of your project:
+#
+#   repos:
+#     - repo: https://github.com/Rtur2003/Claude-Code-Promts-Skills
+#       rev: v4.0.0
+#       hooks:
+#         - id: diff-integrity
+#         - id: scan
+#
+# They need bash, awk, and Python 3.10 or newer on the machine; nothing is installed.
+# `unsupported_script` is pre-commit's name for a hook that runs a script of this repository as it is.
+- id: diff-integrity
+  name: diff-integrity (weakened tests and checks)
+  description: Fails when the staged change skips or guts a test, hides an error, or switches a check off.
+  entry: hooks/pre-commit/run.sh diff-integrity
+  language: unsupported_script
+  pass_filenames: false
+  require_serial: true
+  stages: [pre-commit]
+  minimum_pre_commit_version: '4.4.0'
+
+- id: scan
+  name: scan (credentials, conflict markers, leftovers)
+  description: Fails on live-looking credentials, conflict markers, debug leftovers, untracked TODOs, and files over 5 MB.
+  entry: hooks/pre-commit/run.sh scan
+  language: unsupported_script
+  stages: [pre-commit, pre-push, manual]
+  minimum_pre_commit_version: '4.4.0'
+
+- id: dependency-check
+  name: dependency-check (new packages exist and are not brand new)
+  description: Looks up packages that the staged change adds in the public registries. Uses the network.
+  entry: hooks/pre-commit/run.sh dependency-check
+  language: unsupported_script
+  files: (^|/)(package\.json|pnpm-workspace\.yaml|\.yarnrc\.yml|deno\.jsonc?|pyproject\.toml|Pipfile|setup\.(py|cfg)|[^/]*(requirements|constraints)[^/]*\.(txt|in)|requirements/[^/]+\.(txt|in)|Cargo\.toml|go\.mod|Gemfile|gems\.rb|[^/]+\.gemspec|composer\.json|[^/]+\.(cs|fs|vb)proj|Directory\.(Packages|Build)\.props|Directory\.Build\.targets|packages\.config|pubspec\.yaml|mix\.exs|pom\.xml|build\.gradle(\.kts)?|[^/]+\.versions\.toml)$
+  pass_filenames: false
+  require_serial: true
+  stages: [pre-commit]
+  minimum_pre_commit_version: '4.4.0'

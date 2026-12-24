@@ -1,35 +1,22 @@
 ---
 name: find-prompt
-description: Use when the user names a coding or Claude Code task ("add OAuth", "set up hooks", "review this PR", "pick a model"), asks which prompt to use, says to "use the right prompt", or when you enter this repo and need to orient without reading every file.
+description: Finds the specialist prompt or check that fits a task, loads it, and continues the work with it. Use when the user names a coding or Claude Code task ("add OAuth", "set up hooks", "review this PR", "pick a model"), asks which prompt or skill to use, or when you enter this repo and need to orient.
 argument-hint: "[task; defaults to the current one]"
 ---
 
 # Find the right prompt and run with it
 
-You route the current task to the right file(s) in this library, **read them yourself**, and then **continue the existing work** under those instructions — not from scratch, but picking up the conversation and any task already in progress.
+Match the task to a file in this library, read it, and carry on with the work under it.
 
-`${CLAUDE_SKILL_DIR}` is this skill's own directory (`<library-root>/skills/find-prompt/`). The library root is `${CLAUDE_SKILL_DIR}/../..`. All prompt files are under `${CLAUDE_SKILL_DIR}/../../prompts/english/`. Never hardcode an absolute path — always build it from `${CLAUDE_SKILL_DIR}` so this works for anyone who clones the library, wherever they put it.
-
-If `${CLAUDE_SKILL_DIR}` is not substituted (it shows up literally), fall back: the skill sits next to `SKILL.md`; run `ls` up the tree from your working directory to find the folder containing `prompts/english/agents/claude-agent-system-prompt.md`.
+**First ask whether anything should be loaded.** For a typo, a rename, a question, or a change you can describe in one sentence, load nothing: say so and do it. If a check skill answers the question, run the skill and load no prompt.
 
 ## Steps
 
-1. **Determine the task.** Use `$ARGUMENTS` if given. Otherwise use the task already being worked on in this conversation (the user's last real request, the in-progress work, the files open). If genuinely unclear, ask one short question and stop.
-
-2. **Match the task** to the routing table below. Pick the **base** prompt plus specialists by tier: 1 for a single-domain task (default), 2 only if the task spans two genuinely independent domains, or route to Multi-Agent Orchestration if the work needs isolation/review. See `${CLAUDE_SKILL_DIR}/../../prompts/english/workflows/prompt-selector-guide.md` for the tier definitions and the conflict-precedence rule if loaded prompts disagree.
-
-3. **Read the file(s)** with the Read tool, using paths built from `${CLAUDE_SKILL_DIR}`:
-   - base: `${CLAUDE_SKILL_DIR}/../../prompts/english/agents/claude-agent-system-prompt.md`
-   - specialist: `${CLAUDE_SKILL_DIR}/../../prompts/english/<path from the table>`
-   If a path does not exist, tell the user that the library copy is incomplete or out of date (`git pull`, or `claude plugin update`), and stop.
-
-4. **Adopt them and continue.** Treat the base prompt as your operating system prompt and the specialist as the domain protocol for this task. Then:
-   - Restate the current task in one line (from the conversation, not invented).
-   - State the success criteria you'll hold yourself to.
-   - Carry over every session constraint already established (no git, no server start, static-only, don't touch X, etc.).
-   - Pick up the work where it stands — continue the in-progress task under the new protocol. Do not restart, do not re-ask what was already answered, do not re-explore what was already explored.
-
-5. **Confirm in one short block** which prompts you loaded and what you're now doing, then proceed.
+1. **Take the task** from `$ARGUMENTS`, or from the work already going on in this conversation. If it is unclear, ask one short question.
+2. **Pick the row** in the table below. One specialist is the default. Take a second only when the task really covers two fields, and name the reason. For parts that should run in separate contexts, use Multi-Agent Orchestration. The [selector guide](../../prompts/english/workflows/prompt-selector-guide.md) says what wins when two prompts disagree.
+3. **Read the files.** Table paths start at `${CLAUDE_SKILL_DIR}/../../prompts/english/`; the base is `agents/claude-agent-system-prompt.md` there. If `${CLAUDE_SKILL_DIR}` appears literally, it is the folder of this file. If a path does not exist, the copy is incomplete: say so (`claude plugin update`, or `git pull`) and go on without it.
+4. **Continue, don't restart.** Keep every fact, decision, and limit already set in the conversation. Take from the prompt what this task needs: decisions, versions, and traps. Its phases are no form to fill in.
+5. Say in one line what you loaded and why, then work.
 
 ## Routing table
 
@@ -111,21 +98,35 @@ Paths are relative to `prompts/english/`.
 | a hook, rule, or CLAUDE.md that has no effect | the `setup-audit` skill |
 | ending a session with work left, or reading such a note | the `handoff` skill |
 | an independent review of a finished change | the `diff-reviewer` or `security-reviewer` subagent |
+| a report or article, checked against its sources | the `research-verifier` subagent |
+| many findings or claims at once, with agents that check each other | the workflows `/apei:verify-findings`, `/apei:check-claims` |
+
+### Checks for one field (separate plugins; no prompt to load)
+
+Use the skill if it is in your list of skills. If it is not, name the plugin and its install line once, `/plugin install <plugin>@claude-code-prompts`, and carry on without it.
+
+| Task is about… | Plugin | Skills |
+|---|---|---|
+| test quality, coverage of a change, flaky tests, copied code, PR text, what a package publishes | `apei-quality` | `mutation-check`, `change-coverage`, `flaky-check`, `reuse-check`, `pr-check`, `release-check` |
+| a migration, an API spec change, row level security, personal data in logs | `apei-backend` | `migration-check`, `contract-diff`, `access-rules-check`, `privacy-check` |
+| accessibility, contrast, translations, a static site, interface design | `apei-web` | `a11y-check`, `theme-contrast`, `locale-check`, `site-check`, `frontend-design` |
+| GitHub Actions, a Terraform plan, Docker or Kubernetes files, alerts and SLOs | `apei-infra` | `workflow-audit`, `plan-risk`, `container-check`, `slo-check` |
+| a notebook, a train/test split, an A/B test, a CSV file, dbt or Airflow | `apei-data` | `notebook-check`, `split-check`, `experiment-check`, `table-check`, `pipeline-check` |
+| an Excel workbook, two lists that should match, a contract, a project plan, a slide deck | `apei-office` | `workbook-check`, `reconcile-lists`, `document-check`, `document-diff`, `schedule-check`, `deck-check` |
+| quotes, references, stale docs, requirements, grading, statistics in a paper, subtitles, a research brief | `apei-research` | `quote-check`, `reference-check`, `doc-drift`, `spec-check`, `rubric-check`, `stats-check`, `caption-check`, `research-brief` |
+| Claude API code, MCP tools, evals, CLAUDE.md rules, long runs, token cost | `apei-ai` | `claude-api-scan`, `tool-audit`, `agent-eval`, `enforce-rules`, `long-run`, `session-cost` |
+| a store release, Electron or Tauri, firmware, Unity or Godot, Solidity | `apei-apps` | `mobile-release`, `desktop-check`, `firmware-check`, `game-check`, `solidity-check` |
 
 ## Rules
 
-- **Composition by tier, not a hard cap.** Tier 1 (base + 1 specialist) covers most tasks. Move to Tier 2 (base + 2 specialists) only when the task genuinely spans two independent domains — say so explicitly. Route to Multi-Agent Orchestration (Tier 3) when the work needs isolated workers or adversarial review.
-- The base is always `agents/claude-agent-system-prompt.md`, except for a task purely about running Claude Code (then the single Claude Code prompt is enough).
-- Tiny task (typo, rename, one-line fix): don't load anything — say so and do it.
-- **Continue, don't restart.** After loading, resume the conversation's in-progress work under the new instructions. Keep every fact, decision, and constraint already established.
-- If nothing matches cleanly, read `${CLAUDE_SKILL_DIR}/../../prompts/english/INDEX.md` and route from its task table.
+- The base is not needed for a task that is only about running Claude Code; that prompt is enough alone.
+- If nothing matches, read `${CLAUDE_SKILL_DIR}/../../prompts/english/INDEX.md`. If that does not help either, work without a prompt.
 
-## Confirmation block (output this, then keep working)
+## Limits
 
-```
-Loaded: agents/claude-agent-system-prompt.md + <specialist path>   [+ <optional second>]
-Task (continuing): <one line, from the conversation>
-Success criteria: <measurable>
-Constraints carried over: <list, or "none">
-```
-Then proceed with the task under the loaded protocol — from where it stands, not from zero.
+- **Effect not measured.** The routing is tested ([evals](../../evals/README.md)); whether a loaded prompt improves the result is not. A prompt helps most where your knowledge is old or the field has traps, and least with ordinary code in a codebase you can read.
+- The version tables carry a date. For anything that costs money or cannot be undone, check the official page.
+
+## Remember
+
+> Load the least that changes the result. Nothing is a valid choice.

@@ -17,16 +17,22 @@ import glob
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
-import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import apei_report  # noqa: E402
+from apei_report import say  # noqa: E402
+from testrun import OUTPUT_LIMIT, excerpt, hidden_exit, run, stop_on_signals  # noqa: E402
 
 TEST_PATH = re.compile(
-    r"(?i:(^|/)(tests?|specs?|__tests__|__snapshots__|__mocks__|testdata|fixtures|e2e|cypress)/)"
-    r"|(^|/)(test_[^/]+|conftest|tests?)\.py$|(?i:[._-](test|tests|spec|e2e)\.\w+$)|_test\.\w+$"
-    r"|[a-z0-9_](Test|Tests|Spec|IT)\.(java|kt|kts|cs|scala|swift|php)$"
+    r"(?i:(^|/)(tests?|specs?|__tests__|__snapshots__|__mocks__|testdata|fixtures|testfixtures|e2e|cypress|integration_tests?|androidtest|features/step_definitions)/)"
+    r"|(^|/)[\w.]*(\.|[a-z0-9]|UI|Unit|Integration)Tests?/|(^|/)src/test[A-Z]\w*/"  # MyApp.Tests/, MyAppUITests/, src/testDebug/
+    r"|(^|/)(test_[^/]+|conftest|tests?)\.py$|(^|/)test_[^/]+\.(gd|c|cc|cpp|jl|lua)$|(?i:[._-](test|tests|spec|e2e|cy)\.\w+$)|_test\.\w+$"
+    r"|[a-z0-9_](Test|Tests|Spec|IT)\.(java|kt|kts|cs|fs|vb|scala|swift|php|groovy|m|mm)$|(^|/)test-[^/]+\.[rR]$|(^|/)t/[^/]+(/[^/]+)*\.t$|\.(feature|t\.sol|bats|snap)$"
 )
 IGNORED_PATH = re.compile(r"(?i:\.(md|mdx|rst|pyc)$|(^|/)(LICENSE|CHANGELOG)(\.txt)?$|(^|/)__pycache__/)")
 DEPENDENCIES = {"node_modules", ".venv", "venv", "vendor"}
@@ -34,14 +40,25 @@ INSTALLS = re.compile(
     r"\b(npm|pnpm|yarn|bun)\s+(ci|i|install|add|update|upgrade|remove|prune)\b|(^|[;&|]\s*)yarn\s*($|[;&|])|\bpip3?\s+(un)?install\b"
     r"|\buv\s+(sync|add|remove|lock)\b|\b(poetry|pdm|pipenv|composer|bundle)\s+(install|sync|add|update|require|remove)\b"
 )
-NOTHING_RAN = re.compile(
-    r"no tests? (ran|found|were (run|found)|files? found|to run)|ran 0 tests|collected 0 items|\[no test files\]|no test suite found", re.I
-)
-SOMETHING_RAN = re.compile(r"^ok\s+\S|\b[1-9]\d* (passed|passing|failed|failing)\b|\bRan [1-9]", re.M)
-NOT_BUILT = re.compile(
-    r"ModuleNotFoundError|ImportError|Cannot find (module|name)|Failed to resolve import|is not a function|is not defined"
-    r"|has no (attribute|exported member)|unresolved import|cannot find (function|value|type|symbol)|undefined: |CS0(103|117|246)|NameError"
-)
+# Without the change the old code may lack a name, a parameter, or a file that the new tests use. Then the tests
+# fail before they check anything, so a test without a single assertion fails too.
+MISSING = re.compile("|".join((
+    r"ModuleNotFoundError|ImportError|NameError|has no attribute|unexpected keyword argument|takes (?:no|\d+|from \d+ to \d+) (?:positional )?arguments? but|missing \d+ required",  # Python
+    r"does not provide an export named|Named export '[^']+' not found|Export named '[^']+' not found|No matching export in|ERR_MODULE_NOT_FOUND|ERR_PACKAGE_PATH_NOT_EXPORTED"  # JavaScript
+    r"|Cannot find (?:module|package|name)|Failed to (?:resolve import|load url)|is not a (?:function|constructor)|is not defined|\bTS\d{4,5}\b|has no exported member",
+    r"error\[E\d{4}\]|unresolved import|could not compile|cannot find (?:function|value|type|symbol|macro|trait|method|crate|struct|derive|attribute)|no (?:method|field|variant|associated \w+|function)\b[^\n]* (?:named|found)",  # Rust
+    r"undefined: |undefined \(type|\[(?:build|setup) failed\]|(?:not enough|too many) arguments in call|unknown field",  # Go
+    r"cannot be resolved|COMPILATION ERROR|Compilation (?:failed|error)|NoSuchMethodError|NoClassDefFoundError|package [\w.]+ does not exist|:compile\w*(?:Test|Kotlin|Java|Scala|Groovy)\w* FAILED"  # JVM
+    r"|Unresolved reference|is not a member of|not found: (?:value|type|object)|MissingMethodException|MissingPropertyException",
+    r"\berror (?:CS|FS|BC)\d{4}\b|does not contain a definition for|MissingMethodException",  # .NET
+    r"Call to undefined (?:function|method)|Class \"[^\"]+\" not found|Undefined (?:constant|class constant|property)|Unknown named parameter|Interface \"[^\"]+\" not found|Too few arguments to function",  # PHP
+    r"NoMethodError|undefined method (?!.* for nil)|uninitialized constant|undefined local variable or method|cannot load such file|wrong number of arguments|unknown keywords?:|missing keywords?:",  # Ruby
+    r"UndefinedFunctionError|\(CompileError\)|is undefined or private|module [\w.]+ is not (?:available|loaded)|undefined (?:variable|function)|\(KeyError\)[^\n]*struct",  # Elixir
+    r"cannot find '[^']+' in scope|has no member|value of type|extra arguments? at position|no such module",  # Swift
+    r"was not declared|undefined reference to|no member named|undeclared (?:identifier|\()|implicit declaration of|No such file or directory\n[^\n]*#include|fatal error: ",  # C and C++
+    r"Method not found:|Getter not found:|isn't defined for|Undefined name|No named parameter|Error when reading '",  # Dart
+)))
+NIL = re.compile(r"NoMethodError[^\n]*for nil|undefined method [^\n]* for nil")  # the old code returned nil: that is behavior
 # Git sets these for hooks. Inherited, they would point our git commands at the user's own index.
 GIT_VARIABLES = {
     "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
@@ -135,53 +152,25 @@ def uses_new_code(root, folders, covered):
     return None
 
 
-def stop(process):
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
-        return
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
-
-
-def run(command, folder, top, timeout):
+def run_tests(command, folder, top, timeout):
     # The same search path in both runs. It comes before an editable install, which points at the working tree.
     paths = [folder, os.path.join(folder, "src"), top, os.path.join(top, "src"), ENVIRONMENT.get("PYTHONPATH", "")]
     env = {
         **ENVIRONMENT, "CI": "true", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": os.pathsep.join(filter(None, paths)),
         "UV_NO_SYNC": "1",  # `uv run` would otherwise rewrite the linked environment
     }
-    started = time.monotonic()
-    # A file, not a pipe: a background process that keeps a pipe open would outlast the timeout.
-    with tempfile.TemporaryFile() as output:
-        process = subprocess.Popen(
-            command, cwd=folder, shell=True, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-            env=env, start_new_session=os.name != "nt",
-        )
-        try:
-            process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            stop(process)
-            raise Inconclusive(f"the command did not finish within {timeout} seconds")
-        except BaseException:
-            stop(process)
-            raise
-        if os.name != "nt":
-            stop(process)  # anything the command left running in its own process group
-        output.seek(0)
-        text = output.read().decode("utf-8", "replace")
-    if process.returncode in (126, 127, 9009):
-        raise Inconclusive(f"the command could not start: {text.strip()[-300:]}")
-    return process.returncode, time.monotonic() - started, text
+    done = run(command, folder, timeout, env)
+    if done.flooded:
+        raise Inconclusive(f"the command printed more than {OUTPUT_LIMIT // 1_000_000} MB and was stopped")
+    if done.code is None:
+        raise Inconclusive(f"the command did not finish within {timeout} seconds")
+    if done.code in (126, 127, 9009):
+        raise Inconclusive(f"the command could not start: {done.text.strip()[-300:]}")
+    return done
 
 
-def nothing_ran(text):
-    return NOTHING_RAN.search(text) and not SOMETHING_RAN.search(text)
-
-
-def tail(text, lines):
-    return "\n".join("    " + line for line in text.rstrip().splitlines()[-lines:])
+def shown(text, lines):
+    return "\n".join("    " + line for line in excerpt(text, lines).split("\n"))
 
 
 def copy_path(source, target):
@@ -258,6 +247,9 @@ def prove(args):
         raise Inconclusive(f"{args.root} is not a directory")
     if INSTALLS.search(args.cmd):
         raise Inconclusive("the command installs packages, which would change your own dependencies. Pass only the test command")
+    hidden = hidden_exit(args.cmd)
+    if hidden:
+        raise Inconclusive(f"a failure of this command would not show: {hidden}. Pass only the test command")
     root = os.path.realpath(git(here, "rev-parse", "--show-toplevel").decode("utf-8").strip())
     spellings = {os.path.normcase(root), os.path.normcase(root).replace("\\", "/")}
     if any(s in os.path.normcase(text) or s in text.lower() for s in spellings for text in (args.cmd, ENVIRONMENT.get("PYTHONPATH", ""))):
@@ -278,16 +270,20 @@ def prove(args):
     if any(entry.startswith("160000 ") for entry in names(git(root, "ls-files", "--stage", "-z"))):
         raise Inconclusive("this repository has submodules, which would be empty in the temporary copy")
 
-    status, seconds, output = run(args.cmd, here, root, args.timeout)
-    print(f"with the change      exit {status}  {seconds:.1f}s")
-    if status != 0:
-        print(tail(output, args.tail))
-        print("NOT PROVEN: the command fails with the change in place.")
+    done = run_tests(args.cmd, here, root, args.timeout)
+    say(f"with the change      exit {done.code}  {done.seconds:.1f}s")
+    if done.code != 0 and done.empty:
+        say(shown(done.text, args.tail))
+        raise Inconclusive(f"{done.empty}, says the output. Check the path or the filter in the command")
+    if done.code != 0:
+        say(shown(done.text, args.tail))
+        say("NOT PROVEN: the command fails with the change in place.")
         return 1
-    if nothing_ran(output):
-        print(tail(output, args.tail))
-        raise Inconclusive("the command passed, but its output says that no tests ran")
+    if done.empty:
+        say(shown(done.text, args.tail))
+        raise Inconclusive(f"the command passed, but its output says: {done.empty}")
 
+    usual = set(done.text.splitlines())  # what the command prints anyway, such as a warning about an optional module
     folders = dependency_folders(root)
     options, exceptions = line_endings(root)
     holder = tempfile.mkdtemp(prefix="prove-test-")
@@ -315,27 +311,30 @@ def prove(args):
         missing = untracked_tool(args.cmd, here, folder, edited, root)
         if missing:
             raise Inconclusive(f"the command uses {missing}, which git does not track, so the copy does not have it")
-        status, seconds, output = run(args.cmd, folder, copy, args.timeout)
+        done = run_tests(args.cmd, folder, copy, args.timeout)
     finally:
         remove_copy(root, holder, copy, links, admin)
 
-    print(f"without the change   exit {status}  {seconds:.1f}s  ({len(code)} code file(s) as in {base[:8]}, {len(tests)} test file(s) kept)")
-    if status == 0:
+    say(f"without the change   exit {done.code}  {done.seconds:.1f}s  ({len(code)} code file(s) as in {base[:8]}, {len(tests)} test file(s) kept)")
+    if done.code == 0 and done.empty:
+        say(shown(done.text, args.tail))
+        raise Inconclusive(f"without the change the command passed, but its output says: {done.empty}")
+    if done.code == 0:
         covered = {os.path.realpath(p) for p in (here, root, os.path.join(here, "src"), os.path.join(root, "src"))}
         reason = uses_new_code(root, folders, covered)
         if reason:
             raise Inconclusive(f"{reason}, so the second run may have used the new code")
-        print(f"NOT PROVEN: the tests also pass without the change to {', '.join(code[:3])}{' and others' if len(code) > 3 else ''}.")
+        say(f"NOT PROVEN: the tests also pass without the change to {', '.join(code[:3])}{' and others' if len(code) > 3 else ''}.")
         return 1
-    print(tail(output, args.tail))
-    if NOT_BUILT.search(output):
-        print("PROVEN, weakly: without the change something is missing, such as a module or a function. If that is your new code,")
-        print("the tests reach it, but this does not show what they check: break the behavior on purpose and see them fail.")
-        print("If it is anything else, such as an installed package, this proves nothing.")
-    elif nothing_ran(output):
-        raise Inconclusive("without the change no tests ran, so this failure says nothing")
+    say(shown(done.text, args.tail))
+    if MISSING.search(NIL.sub("", "\n".join(line for line in done.text.splitlines() if line not in usual))):
+        say("PROVEN, weakly: without the change something is missing, such as a module, a function, or a parameter. If that is your")
+        say("new code, the tests reach it, but a test without any assertion would fail in the same way: break the behavior on")
+        say("purpose and see them fail. If it is anything else, such as an installed package, this proves nothing.")
+    elif done.empty:
+        raise Inconclusive(f"without the change, the output says: {done.empty}, so this failure says nothing")
     else:
-        print("PROVEN: the tests fail without the change. Check above that they fail for the reason you expect.")
+        say("PROVEN: the tests fail without the change. Check above that they fail for the reason you expect.")
     return 0
 
 
@@ -346,23 +345,19 @@ def main():
     parser.add_argument("--tests", nargs="+", metavar="PATH", help="test files or folders, if their paths are unusual")
     parser.add_argument("--root", default=".", help="folder to run the command in")
     parser.add_argument("--timeout", type=int, default=600, help="seconds allowed per run (default 600)")
-    parser.add_argument("--tail", type=int, default=15, help="output lines shown for a failure (default 15)")
+    parser.add_argument("--tail", type=int, default=15, help="output lines shown for a failure, the errors first (default 15)")
     args = parser.parse_args()
-    for name in ("SIGTERM", "SIGHUP"):  # clean up when an outer timeout or a closed terminal stops us
-        if hasattr(signal, name):
-            signal.signal(getattr(signal, name), lambda *_: sys.exit(2))
+    stop_on_signals()  # to clean up when an outer timeout or a closed terminal stops us
     try:
         return prove(args)
     except Inconclusive as reason:
-        print(f"COULD NOT TELL: {reason}.")
+        say(f"COULD NOT TELL: {reason}.")
     except (OSError, ValueError, shutil.Error) as error:
-        print(f"COULD NOT TELL: {type(error).__name__}: {error}.")
+        say(f"COULD NOT TELL: {type(error).__name__}: {error}.")
     except KeyboardInterrupt:
-        print("COULD NOT TELL: interrupted.")
+        say("COULD NOT TELL: interrupted.")
     return 2
 
 
 if __name__ == "__main__":
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
-    sys.exit(main())
+    apei_report.run(main)

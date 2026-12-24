@@ -1,44 +1,56 @@
 ---
 name: changelog-from-commits
-description: Use when cutting a release, writing a CHANGELOG entry, or summarizing what changed since a tag — when the repo's commits follow (or mostly follow) Conventional Commits and a mechanically-accurate section breakdown beats a model's reading of the diff.
+description: Prints a grouped changelog from Conventional Commits, with breaking changes and their explanation first. Use when cutting a release, writing a CHANGELOG entry or release notes, or summarizing what changed since a tag.
+argument-hint: "[from-ref] [to-ref]"
+allowed-tools: Bash(bash "${CLAUDE_SKILL_DIR}/scripts/generate.sh" *)
 ---
 
-# Changelog From Commits
+# Changelog from commits
 
-## Overview
+A changelog written from memory of the diff can miss entries. This script reads `git log` and sorts each commit by the type its author declared ([Conventional Commits](https://www.conventionalcommits.org/)). Nothing is left out: what has no known type is listed under Other.
 
-Parses `git log` against the [Conventional Commits](https://www.conventionalcommits.org/) spec and prints a categorized changelog: Features, Fixes, Performance, Refactoring, Docs, Tests, Build, CI, Chore, Other, plus a BREAKING CHANGES section pulled from `!` markers and `BREAKING CHANGE:` footers. Deterministic — the categorization is a fact about the commit message, not a judgment call, so a script produces it more reliably than a model re-reading commit subjects.
-
-**Core principle:** A changelog section is either correct (matches the commit's own declared type) or it silently drops/miscategorizes a change. Parsing is not the place for approximation.
-
-## Usage
+## Run it
 
 ```bash
-bash "${CLAUDE_SKILL_DIR}/scripts/generate.sh" [from-ref] [to-ref]
+bash "${CLAUDE_SKILL_DIR}/scripts/generate.sh"                              # since the last release tag, to HEAD
+bash "${CLAUDE_SKILL_DIR}/scripts/generate.sh" v1.2.0                       # since that tag, to HEAD
+bash "${CLAUDE_SKILL_DIR}/scripts/generate.sh" v1.2.0 v1.3.0 > entries.md   # between two refs
 ```
 
-- `from-ref` defaults to the most recent tag before `to-ref`, or the whole history if there are no tags.
-- `to-ref` defaults to `HEAD`.
-- Needs `git` and `awk`, and works with the bash 3.2 that macOS ships. Exits 2 outside a repository or for a ref that does not exist.
-- Prints Markdown to stdout — pipe into a file, or paste directly into `CHANGELOG.md`.
+It needs `git`, `awk`, and `bash` 3.2 or newer. Outside Claude Code, `${CLAUDE_SKILL_DIR}` is the folder of this file.
 
-```bash
-bash "${CLAUDE_SKILL_DIR}/scripts/generate.sh" v1.2.0 HEAD > /tmp/new-entries.md
-bash "${CLAUDE_SKILL_DIR}/scripts/generate.sh"                    # since the last tag, to HEAD
-```
+The Markdown goes to stdout. The range goes to stderr when the script chose the start itself. **Read that line.** In a monorepo with one tag per package, the last tag may belong to another package.
 
-## What it gets right and what it doesn't
+| Exit code | Meaning |
+|---|---|
+| 0 | Printed, or no commit in the range (it says so on stderr) |
+| 2 | Not a repository, an unknown ref, or a shallow clone whose history ends inside the range |
 
-**Reliable:** `type(scope)!: subject` parsing, breaking-change detection (`!` or a `BREAKING CHANGE:` footer), section grouping, short-hash linking, merge commits excluded automatically.
+In CI, `actions/checkout` fetches one commit and no tags by default. Set `fetch-depth: 0`.
 
-**Falls back to "Other":** any commit whose subject doesn't start with a known Conventional Commits type (`feat`/`fix`/`perf`/`refactor`/`docs`/`test`/`build`/`ci`/`style`/`revert`/`chore`) — including free-text subjects like "Initial plan" or "Add X". A repo that doesn't consistently use Conventional Commits will produce a large "Other" section; that's an honest signal about the commit history, not a script bug. See it happen: run this against this library's own pre-2.0 history and most entries land in Other because they predate the Conventional Commits convention adopted later.
+## How it decides
 
-**Not attempted:** rewriting or improving commit subjects, deduplicating near-identical entries, or inferring a type the author didn't declare.
+- **Start:** the nearest tag that names a finished release, such as `v1.2.3`, `1.2`, or `pkg-1.2.3`. Tags such as `v2-rc`, `v2.0.0-beta.1`, and `nightly` are skipped and named on stderr. Pass a start yourself to use one.
+- **Breaking changes:** a `!` before the colon, or a `BREAKING CHANGE:` footer. The text of the footer is printed below the entry, because that sentence is what the reader has to act on.
+- **Reverts:** `revert:` commits and the `Revert "..."` subject that `git revert` writes, with the hash of the reverted commit.
+- **Other:** every subject without a known type (`feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `style`, `revert`, `chore`). A long Other section describes the commit history; it is not a parsing error.
+- **Merge commits** are left out. The commits they bring in are listed.
 
 ## After generating
 
-The script produces raw categorized entries — it does not write prose framing, a version header, or a date. Add those yourself (or ask the active agent to), and edit any "Other" entries that deserve reclassification before they ship in a release. Don't paste the raw output into `CHANGELOG.md` as the final section without a pass over "Other" and "BREAKING CHANGES" — those two sections are exactly where a human or model read adds real value on top of the deterministic parse.
+1. Read Other and move what belongs elsewhere.
+2. When both a commit and its revert are in the range, delete both entries. The release contains neither.
+3. A `!` without a footer has no explanation. Look at the commit and write what the user has to change.
+4. Drop `chore`, `ci`, `test`, and `style` entries if the changelog is for users of the product.
+5. Add the version header and the date. The script does not invent them.
+
+## Limits
+
+- It trusts the declared type. A breaking change that nobody marked appears as an ordinary entry.
+- It does not rewrite subjects, merge similar entries, or link to issues.
+- Not measured on public projects; the tests use made-up histories. Skip it for a handful of commits, which you can read yourself, and where release notes already come from a tool such as release-please or changesets.
+- Not for repositories without a commit convention: everything lands in Other, and reading the pull requests is the better source.
 
 ## Remember
 
-> Categorization is deterministic; the narrative framing around it (a version header, a "why" sentence, what to call out) is not. Do the first with the script, the second with judgment.
+> The grouping is a fact from the commit messages. The wording for your readers is still yours to write.

@@ -1,45 +1,66 @@
 ---
 name: doc-link-audit
-description: Use before publishing documentation, merging a docs PR, or reporting a Markdown-heavy repo's navigation as complete — when you want ground-truth confirmation that internal links, heading anchors, and directory links resolve, without opening every file yourself.
+description: Checks every link, image, and heading anchor in Markdown files and names the ones that lead nowhere, with line and suggestion. Use before publishing docs, merging a docs PR, or after renaming or moving pages, or when asked whether there are broken links, dead anchors, or orphan pages.
+argument-hint: "[folder or file]"
+allowed-tools: Bash(python "${CLAUDE_SKILL_DIR}/scripts/check_links.py" *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/check_links.py" *)
 ---
 
-# Doc Link Audit
+# Doc link audit
 
-## Overview
+A renamed heading breaks every link to it, and no build fails. This script reads all Markdown files the way GitHub does and checks where each link goes.
 
-A dependency-free Python script that parses every `.md` file in a repo, resolves every `[text](target)` link, and reports what's actually broken: a missing file, a heading anchor that doesn't exist, or a page nothing else links to. It replicates GitHub's heading-slug algorithm exactly (including the double-hyphen case an em-dash produces) rather than a simplified approximation.
-
-**Core principle:** A link checker that reports false positives on doc examples and fenced code blocks isn't worth reading a second time — teams turn it off. Excluding code spans and fenced blocks from the scan is not an optional nicety here, it's what makes the tool's output trustworthy enough to act on without re-verifying by hand.
-
-## Usage
+## Run it
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR}/scripts/check_links.py" [root_dir] [--check-external] [--exclude PATTERN]
+python3 "${CLAUDE_SKILL_DIR}/scripts/check_links.py"                     # everything under the current folder
+python3 "${CLAUDE_SKILL_DIR}/scripts/check_links.py" docs --exclude 'archive/'
+python3 "${CLAUDE_SKILL_DIR}/scripts/check_links.py" --orphans           # also list pages that nothing links to
+python3 "${CLAUDE_SKILL_DIR}/scripts/request_links.py" docs --list       # the outside hosts that the pages link to
+python3 "${CLAUDE_SKILL_DIR}/scripts/request_links.py" docs              # ask each of these links; needs network
 ```
 
-- Defaults to `.`. Exit code 0 = clean, 1 = findings, 2 = usage error.
-- `--exclude PATTERN` is a regex matched against each file path (e.g. `--exclude 'archive/|vendor/'`).
-- `--check-external` additionally HEAD-requests every `http(s)://` link found (off by default — slow, needs network, and a timeout or 403 from an otherwise-fine site is not the same as a broken link).
+On Windows, run `python` instead of `python3`. Outside Claude Code, `${CLAUDE_SKILL_DIR}` is the folder of this file.
+
+Exit code 0 = no HIGH finding, 1 = a broken link (with `--strict`, MEDIUM counts too), 2 = no Markdown file was found or one could not be read. `--format json|sarif|github` is for CI. A comment `<!-- apei-allow: reason -->` on the line or the one above accepts a finding.
+
+The second script is separate because it sends requests, so it is not approved in advance: Claude Code asks first. An address in a file can carry text out of your machine. It never asks addresses of this machine or a private network, also not after a redirect, and none that hold a password. `--skip-host HOST` leaves one out.
 
 ## What it reports
 
-| Section | Means |
-|---|---|
-| BROKEN LINKS | `[text](path)` where `path` doesn't resolve to a file, or `path#anchor` where the heading `anchor` doesn't exist in the target file |
-| ORPHAN PAGES | A `.md` file no other `.md` file links to (excludes conventional entry points: README, INDEX, CHANGELOG, etc.) |
-| EXTERNAL LINKS | `http(s)://` links found; only verified with `--check-external` |
+| Finding | Severity | Means |
+|---|---|---|
+| `broken-link` | HIGH | The file or image does not exist. The message names a file with the same or a similar name when there is one |
+| `broken-anchor` | HIGH | The page exists, but no heading or `id` gives this `#fragment` |
+| `wrong-case` | HIGH | `Docs/a.md` for `docs/a.md`: works on macOS and Windows, fails on GitHub and Linux |
+| `space-in-target` | HIGH | `[x](my page.md)` is not a link in Markdown. Write `%20` or `<my page.md>` |
+| `dead-url` | HIGH | Only from `request_links.py`: the site answers 404 or 410. Any other failure is listed as not checked |
+| `site-link`, `root-relative-link`, `anchor-elsewhere` | MEDIUM | Works at most on a website built from these files, not on GitHub. Ask where the page is read |
+| `undefined-reference` | MEDIUM | `[text][label]` without a line that defines the label |
+| `orphan-page` | MEDIUM | Only with `--orphans`: no other page links to it or names it. READMEs, skills, agents, and templates are left out |
+| `anchor-case`, `empty-link` | LOW | The anchor differs only in upper and lower case, or the target is empty |
 
-A link to a directory (`[examples/](examples/)`) is treated as valid without checking for an `index.md` inside it — Markdown renderers differ on that resolution, so this script doesn't guess.
+## Fix them
 
-## Known limitation classes
+1. Fix the target, not the symptom. If a page moved, one `git log --follow` shows where; replace all links to it at once.
+2. For an anchor, decide which side is right. If other sites link to the old heading, put `<a id="old-name"></a>` above the new one.
+3. Do not delete a link only because its target is missing. The text around it usually promises something that the reader now cannot find.
+4. Run it again. New links can be wrong too.
 
-This is a regex-and-string-position parser, not a real Markdown AST. Two situations it cannot fully solve:
+## Traps
 
-1. **Pathological code-fence nesting** — a fenced block whose content itself contains a bare ` ``` ` line (e.g. showing fence syntax as an example) can confuse the opener/closer pairing. The script anchors fences to line boundaries (`` ^```lang\n...^```$ ``) which resolves the common case (adjacent untagged blocks — the bug this script's own first draft hit, self-diagnosed by running it against this library and getting 49 false positives before the fix), but a block genuinely nested inside another block will still mismatch. If you see a false positive pointing at `.md`/`.js`-shaped text inside what's clearly a code example, that's this limitation — exclude the file or accept the noise rather than trusting a hand-rolled fence parser to get arbitrary nesting right.
-2. **Table cells and non-standard constructions** — `[text](target)`-shaped text that appears outside any fenced block or inline code span (rare, but possible inside a Markdown table cell with unusual escaping) is treated as a real link. Both single-backtick and double-backtick (`` `` `like this` `` ``, which permits literal single backticks inside) inline code spans are stripped correctly.
+- GitHub turns each space into one hyphen and drops punctuation, so `Set up – now` becomes `set-up--now` with two hyphens. A leading emoji leaves a leading hyphen: `#-features`.
+- A code fence inside a fence with the same number of backticks ends the outer one. From there on, code and text are swapped, and headings disappear. Use four backticks outside.
+- Documentation generators have their own rules. When the script finds one (MkDocs, Docusaurus, VitePress, Hugo, Jekyll, mdBook, Starlight, Sphinx, and others), it also accepts links without `.md`, content folders, and other anchor spellings, and counts the routes it cannot judge. The strict build of the generator knows more, for example `mkdocs build --strict`: use that where it exists.
 
-When in doubt, treat this script's report as "review these" not "these are definitely broken" — the same posture you'd take with any linter's edge cases.
+## Limits
+
+- It does not read what a build adds: included fragments, generated API pages, ids from components. If the project joins pages with its own script, expect false alarms there and use `--exclude`.
+- Links in a format other than Markdown are not read. HTML inside Markdown is, for `href`, `src`, `id`, and `name`.
+- A file that exists only on your machine, because git ignores it, counts as existing.
+- A resolved link can still point to the wrong or an outdated page.
+
+Measured on 23 December 2026: 72 open-source projects with 10,181 pages gave 114 HIGH findings. Of 80 read by hand, 2 were false (ids that a component creates, and a page written for rustdoc). In 10 more projects with 2,930 pages it gave 314; 98 of those sit in page fragments that pre-commit.com and Mermaid join with their own scripts.
 
 ## Remember
 
-> Zero broken links reported means zero *file and anchor* problems. It says nothing about whether the content those links point to is any good, current, or the right thing to link to.
+> Zero broken links means that every link arrives somewhere. Whether it is the right place, a reader has to say.

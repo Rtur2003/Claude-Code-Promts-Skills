@@ -31,6 +31,10 @@ Every skill has at least one request that should load it. The `ignore-` cases ch
 
 ## Result
 
+**These numbers belong to version 3.0.0.** In 4.0.0 most descriptions were reworded to say what a skill does and when to use it. The cases have not been run again, because each run costs money. The packs have their own cases in `plugins/<pack>/evals/`, which have not been run at all.
+
+A cheaper test of the new wording, with 150 messages by somebody who had not seen the skills, is in [evals/README.md](../evals/README.md#blind-requests).
+
 22 December 2026, Claude Code 2.1.354, Sonnet 5.6, with the final wording of every description:
 
 | Cases | Runs each | Loaded the right skill |

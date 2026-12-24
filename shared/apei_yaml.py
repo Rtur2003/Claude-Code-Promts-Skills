@@ -311,7 +311,7 @@ class _Parser:
         return re.sub(r"\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)", escape, body, flags=re.S)
 
     def plain(self, text, parent):
-        parts = [_strip_comment(text)]
+        parts, first = [_strip_comment(text)], self.at
         ended = parts[0] != text.rstrip(" \t")
         self.at += 1
         blanks = 0
@@ -331,10 +331,10 @@ class _Parser:
             parts.append(("\n" * blanks if blanks else " ") + piece)
             blanks = 0
             self.at += 1
+        if re.search(r":(?:[ \t]|\Z)", parts[0]):  # the lines after it were looked at above
+            self.fail("`: ` inside an unquoted value", first)
         if len(parts) > 1:
             return "".join(parts)
-        if re.search(r":[ \t]", parts[0]):
-            self.fail("`: ` inside an unquoted value", self.at - 1)
         return _plain_value(parts[0])
 
     def block_scalar(self, header, parent):
@@ -509,7 +509,7 @@ class _Parser:
 
 
 def _strip_comment(text):
-    match = re.search(r"[ \t]+#", text)
+    match = re.search(r"[ \t]#", text)
     return (text[:match.start()] if match else text).rstrip(" \t")
 
 
@@ -521,7 +521,10 @@ def _plain_value(text):
     if text in ("false", "False", "FALSE"):
         return False
     if _INT.match(text):
-        return int(text, 0) if text[:2] in ("0o", "0x") else int(text)
+        try:
+            return int(text, 0) if text[:2] in ("0o", "0x") else int(text)
+        except ValueError:  # Python refuses to read more than 4,300 digits
+            return text
     if _FLOAT.match(text) and not re.match(r"[-+]?[0-9]+\Z", text):  # 007 stays text
         return float(text)
     return text

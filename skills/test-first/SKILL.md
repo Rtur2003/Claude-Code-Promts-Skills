@@ -1,10 +1,10 @@
 ---
 name: test-first
-description: Use when adding behavior or fixing a bug in code that has tests, when someone asks for TDD or "write a test for this", or when a new test passed on its first run — so that each test is shown to fail without the change that it is meant to protect.
+description: Has a test written before the code and then runs it against the old code, to show that the test fails without the change it protects. Use when adding behavior or fixing a bug in code that has tests, when someone asks for TDD or "write a test for this", or when a new test passed on its first run.
 argument-hint: "[behavior to add or bug to fix]"
 ---
 
-# Test First
+# Test first
 
 A test that has never failed might not be able to. This skill has you write the test before the code, and a script checks afterwards that the test really depends on it.
 
@@ -32,13 +32,13 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/prove_test.py" --cmd "npm test -- pay"
 python3 "${CLAUDE_SKILL_DIR}/scripts/prove_test.py" --cmd "pytest tests/test_pay.py" --base main
 ```
 
-On Windows, run `python` instead of `python3`. The script runs your tests twice: in your working tree, and in a temporary git worktree that has your new tests but the old code. Installed dependencies are linked into the copy, not duplicated, so pass only the test command: one that installs packages is refused.
+On Windows, run `python` instead of `python3`. Outside Claude Code, `${CLAUDE_SKILL_DIR}` is the folder of this file. The script runs your tests twice: in your working tree, and in a temporary git worktree that has your new tests but the old code. Installed dependencies are linked into the copy, not duplicated, so pass only the test command: one that installs packages is refused, and so is one that hides its exit code, such as `npm test | tail`.
 
 | Exit | Meaning | Do |
 |---|---|---|
-| 0 | The tests pass with the change and fail without it | Read the failure it prints. If it says "weakly", something was missing in the old code; break the new behavior by hand once and see the test fail |
+| 0 | The tests pass with the change and fail without it | Read the failure it prints. If it says "weakly", the old code lacked a name, a parameter, or a file, and a test without any assertion fails in the same way; break the new behavior by hand once and see the test fail |
 | 1 | The tests fail now, or they pass without the change too | In the second case they do not test this change. Fix the test, not the wording of your report |
-| 2 | Could not tell | Say so. Do not report the tests as proven |
+| 2 | Could not tell, also when no test ran or every one was skipped | Say so. Do not report the tests as proven |
 
 This works after the fact too: use it on a pull request or on tests another agent wrote.
 
@@ -50,6 +50,7 @@ For code that exists and has no tests, first write tests that record what it doe
 
 ## Limits
 
+- It decides by path which changed files are tests: `tests/`, `spec/`, `androidTest/`, `integration_test/`, `MyApp.Tests/`, `*.spec.ts`, `*.cy.ts`, `*_test.go`, `test_*.py`, `*.feature`, `*.t.sol`, and similar. Name others with `--tests`.
 - It judges the changed tests together. If one of five new tests fails without the change, the result is "proven". Narrow `--cmd` to one test to judge one.
 - A flaky test, or one that needs a file git ignores such as `.env`, can fail in the copy for its own reasons. That is why you read the output.
 - What the test command writes into `node_modules` or `.venv`, such as a cache, lands in your real folder. A `pretest` script that installs packages is not detected; do not use the script there.

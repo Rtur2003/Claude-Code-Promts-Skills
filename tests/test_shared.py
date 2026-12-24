@@ -144,7 +144,7 @@ class Yaml(unittest.TestCase):
         self.assertEqual((data.lines["jobs"], steps.lines[0], steps[0].lines["run"], steps[1].lines["with"]), (2, 5, 5, 7))
 
     def test_errors_carry_the_line(self):
-        for text, line in (("a: 1\n\tb: 2\n", 2), ("a: [1, 2\nb: 3\n", 2), ("a: 1\na: 2\n", 2), ("a: *none\n", 1), ("a:\n  b: 1\n c: 2\n", 3), ("a: b: c\n", 1), ("? x\n: y\n", 1)):
+        for text, line in (("a: 1\n\tb: 2\n", 2), ("a: [1, 2\nb: 3\n", 2), ("a: 1\na: 2\n", 2), ("a: *none\n", 1), ("a:\n  b: 1\n c: 2\n", 3), ("a: b: c\n", 1), ("x: 1\na: b: c\n\nd: 2\n", 2), ("x: 1\na: b: c\n  goes on\n", 2), ("? x\n: y\n", 1)):
             with self.subTest(text=text), self.assertRaises(apei_yaml.YamlError) as caught:
                 apei_yaml.load(text)
             self.assertEqual(caught.exception.line, line, text)

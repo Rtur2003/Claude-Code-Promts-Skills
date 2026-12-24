@@ -1,71 +1,93 @@
 ---
 name: deterministic-checks
-description: Use before committing, opening a PR, or reporting a task done — when you want ground-truth confirmation there are no conflict markers, live-looking credentials, debug leftovers, untracked TODOs, or oversized files, without spending a model turn re-reading every file yourself.
+description: Scans a repository for conflict markers, live-looking credentials, private files git would take, debug leftovers, untracked TODOs, and oversized files, and prints file and line. Use when asked to check for secrets or leftovers, before a commit or pull request, or before reporting a task done.
+argument-hint: "[path ...]"
+allowed-tools: Bash(bash "${CLAUDE_SKILL_DIR}/scripts/scan.sh" *)
 ---
 
-# Deterministic Checks
+# Deterministic checks
 
-## Overview
+A shell script finds six problems that a pattern can prove, so nobody has to read every file for them. It makes no model call and no network request.
 
-A shell script that scans a repository for five specific, mechanically-detectable problems and reports file:line locations. Zero model cost — it never asks a model to "be careful" about something a regex can already prove.
+## Run it
 
-**Core principle:** If a check can be regex or `wc -c`, it should never be a paragraph of instructions asking the model to look carefully. Reserve judgment calls for the model; hand mechanical checks to the script.
+```bash
+bash "${CLAUDE_SKILL_DIR}/scripts/scan.sh" [folder]                  # defaults to .
+bash "${CLAUDE_SKILL_DIR}/scripts/scan.sh" src/a.ts src/b.ts         # only these files
+bash "${CLAUDE_SKILL_DIR}/scripts/scan.sh" --format github [folder]  # or json, sarif
+```
 
-## What it checks
+Outside Claude Code, `${CLAUDE_SKILL_DIR}` is the folder of this file. It needs bash, awk, and find. On Windows, run it in Git Bash.
 
-| Check | Catches | Misses (by design) |
+| Exit code | Meaning |
+|---|---|
+| 0 | Nothing found in the files it read |
+| 1 | Findings on stdout |
+| 2 | Nothing could be scanned: no files, only binary files, or awk failed. This is not "clean" |
+
+In a Git repository it reads tracked files and untracked files that are not ignored. Elsewhere it walks the folder and skips `node_modules`, `.git`, `.claude/worktrees`, `dist`, `build`, `vendor`, `.venv`, and `__pycache__`.
+
+## What a finding means
+
+| Finding | What it caught | What to do |
 |---|---|---|
-| Conflict markers | `<<<<<<<`, `=======`, `>>>>>>>` at line start | Markers inside a fenced Markdown block, which are treated as documentation |
-| Live-looking credentials | Private keys and tokens from AWS, Anthropic, OpenAI, OpenRouter, GitHub, GitLab, Stripe, Slack, Google, npm, PyPI, Hugging Face, SendGrid, DigitalOcean, and Shopify. The value itself is never printed | Passwords and tokens without a recognizable prefix; obvious placeholders such as `AKIA...EXAMPLE` |
-| Debug leftovers | `console.log`, `debugger`, `breakpoint()`, `pdb.set_trace()`, `binding.pry`, `dbg!()`, `var_dump()` | Commented-out lines, `.min.js` files, and languages not listed in `scan.awk` |
-| Untracked TODO/FIXME | `TODO`/`FIXME`/`XXX` in source files with no `#123`, `TICKET-123`, or URL on the line | TODOs that reference a ticket, names such as `const TODO = 1`, `.min.js` files, and Markdown files |
-| Oversized files | Any file over 5MB, excluding lockfiles and `.min.js` | Those excluded files |
+| Conflict markers | `<<<<<<<`, `=======`, `>>>>>>>` at the start of a line, outside fenced Markdown | Finish the merge |
+| Possible credentials | A private key, one of nearly 100 vendor prefixes, a password in a connection string, a Supabase `service_role` key, a bot token, a wallet phrase, or a long random literal under a name such as `API_SECRET` | If it was ever pushed, replace the key at the vendor first. Deleting the line does not take it back |
+| Private file not ignored by git | A key file such as `id_ed25519` or `*.jks`, `.env.local`, or an env file with filled-in secrets | Add it to `.gitignore`. If it is tracked, also `git rm --cached` it and replace the secret |
+| Debug leftovers | `debugger`, `breakpoint()`, `pdb.set_trace()`, `binding.pry`, `byebug`, `dbg!()`, `var_dump()`, `console.log` | Remove it, unless printing is the job of that file |
+| Untracked TODO/FIXME | A comment that starts with `TODO`, `FIXME`, or `XXX`, or has it with a colon, and no `#123`, `TICKET-123`, or URL on the line | Do it now, or give it a ticket |
+| Large file | Over 5 MB, except lock files and `.min.js` | Check that it belongs in Git |
 
-## Usage
+The credential itself is never printed, in any format. Control characters in names and lines are shown as `?`, so a file cannot write to your terminal or give the GitHub runner a command.
 
-```bash
-bash "${CLAUDE_SKILL_DIR}/scripts/scan.sh" [path]   # defaults to .
-```
+## What it leaves alone
 
-Exit code 0 = clean, 1 = findings printed to stdout, 2 = nothing could be scanned: no files, only binary files, or awk failed. Images, archives, and other binary files are checked for size only. UTF-16 files are read when they start with a byte order mark. Needs only bash, awk, and find. In a Git repo it scans tracked + untracked-but-not-ignored files (via `git ls-files`); outside Git it walks the filesystem, skipping `node_modules`, `.git`, `.claude/worktrees`, `dist`, `build`, and `vendor`.
+- Text in strings and comments is not a debug leftover, and text in strings is not a TODO.
+- `console.log` is output, not a leftover, in a file with a shebang, under `bin/`, `cli/`, `scripts/`, `tools/`, or `examples/`, in a `*.config.*` file, and in a package whose `package.json` has a `bin` entry. After three in one file the script says so once.
+- Links to other files: what they point to is read under its own name, or lies outside the repository.
+- Placeholders, local defaults such as `postgres:postgres@localhost`, typed passwords such as `app12345` on an internal host (`db`, `10.*`, `*.internal`), UUIDs, hashes, names that say "public", the published test keys of Anvil, Azurite, and local Supabase, and values made of words.
 
-Set `SCAN_NO_GIT=1` when project policy forbids even read-only Git commands. The script then uses the filesystem walk regardless of repository state:
-
-```bash
-SCAN_NO_GIT=1 bash "${CLAUDE_SKILL_DIR}/scripts/scan.sh" .
-```
-
-**Excluding a path** (e.g. a docs file that intentionally shows conflict-marker syntax):
+To keep a finding on purpose, write `apei-allow: <reason>` in a comment on the line or the line above. The scan counts these. To skip whole paths, set an extended regular expression:
 
 ```bash
-SCAN_EXCLUDE='path/to/docs-with-examples\.md' bash "${CLAUDE_SKILL_DIR}/scripts/scan.sh" .
+SCAN_EXCLUDE='^fixtures/|docs/merge-conflicts\.md' bash "${CLAUDE_SKILL_DIR}/scripts/scan.sh" .
+SCAN_NO_GIT=1 bash "${CLAUDE_SKILL_DIR}/scripts/scan.sh" .     # never call git, not even to list files
 ```
 
-`SCAN_EXCLUDE` is an extended regular expression matched against each file path.
+In tests, build a fake key at run time (`"AK" + "IA..."`), so that no scanner has to be told about it.
 
-## Known false-positive class
+## Limits
 
-A file that documents these patterns outside a fenced block can still match: a security post with a realistic fake key, or test fixtures. Build fake credentials at run time in tests (`"AK" + "IA..."`), and exclude a path with `SCAN_EXCLUDE` when that is not possible. Prefer that over loosening a rule, because a loosened rule also misses real keys.
+- It reads the working tree, not the history. For a key that was committed earlier, use a history scanner such as `gitleaks` or `trufflehog`.
+- It cannot tell a live key from a revoked one, or from a realistic example in a document.
+- It misses passwords that are words, secrets under 20 characters, tokens with neither a known prefix nor a telling name, and private file names outside Git.
+- It is a line reader, not a parser. A quote inside a regular expression literal can hide the rest of that line from the leftover checks.
 
-## When to use vs. when not to
+Measured on 23 December 2026: the credential rules gave 59 hits in 183,486 files of 113 public repositories used for tuning, and 703 hits in 278,194 files of 204 other projects. Almost all are made-up keys in tests, fixtures, and documentation, which no rule can tell from live ones: expect to add `apei-allow` or `SCAN_EXCLUDE` there. The rule for connection strings learned driver names such as `postgresql+psycopg` and internal hosts on 24 December 2026: 3 hits before and after in the same 113 repositories, 4 before and 6 after in 50 others.
 
-**Use before:** committing, opening a PR, reporting "done" on a task that touched files, merging a branch.
+Do not use it as a security review, a linter, or a substitute for tests.
 
-**Don't use for:** language-specific type checking, style/formatting (use the project's linter), security review beyond the credential formats above (use `agents/security-audit-prompt.md` for judgment-requiring review), or as a substitute for tests.
+## Before each commit
 
-## Wiring it as a hook instead of running it manually
+With [pre-commit](https://pre-commit.com) 4.4 or newer, add the hook `scan` of this repository; `.pre-commit-hooks.yaml` shows how. It reads the files of the commit only.
 
-This is also usable as a `Stop` hook so it runs automatically instead of you remembering to invoke it — see the `hooks/hooks.json` pattern in [`agents/hooks-automation-prompt.md`](../../prompts/english/agents/hooks-automation-prompt.md). The script's exit code 1 does **not** block anything by itself: Claude Code treats it as a non-blocking hook error. To send Claude back to work, the hook must exit 2 with the findings on stderr, and must do nothing when `stop_hook_active` is true:
+## As a Stop hook
+
+Exit code 1 does not block anything by itself: Claude Code treats it as a non-blocking hook error. To send Claude back to work, the hook must exit 2 with the findings on stderr, and do nothing when `stop_hook_active` is true. Only exit code 1 of the scan means findings. With 2, nothing was scanned, and Claude cannot repair that:
 
 ```bash
 #!/usr/bin/env bash
+SCAN="$HOME/path/to/deterministic-checks/scripts/scan.sh"     # where this skill is on your machine
 input="$(cat)"
 case "$input" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0 ;; esac
-findings="$(bash skills/deterministic-checks/scripts/scan.sh "$CLAUDE_PROJECT_DIR")" && exit 0
+findings="$(bash "$SCAN" "$CLAUDE_PROJECT_DIR")"
+[ $? -eq 1 ] || exit 0
 printf '%s\n' "$findings" >&2
 exit 2
 ```
 
+[`hooks-automation-prompt.md`](../../prompts/english/agents/hooks-automation-prompt.md) shows how to register it.
+
 ## Remember
 
-> This script proves the absence of five specific problems. It proves nothing else. Don't report "clean" as "reviewed" — it's a floor, not a review.
+> "Clean" means that six specific problems are absent. It is a floor, not a review.

@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Use when a session is ending with work unfinished, before clearing a long conversation, or when passing work to another agent or person — and at the start of a session that is given such a note, to find out which of its statements still hold.
+description: Writes a note for the next session with the state of the repository taken from git, and later checks whether that state still holds. Use when a session ends with work unfinished, before clearing a long conversation, when passing work to another agent or person, or when a session starts with such a note.
 argument-hint: "[what the next session will work on]"
 ---
 
@@ -14,7 +14,7 @@ A summary written from memory mixes what was done with what was intended. This s
 python3 "${CLAUDE_SKILL_DIR}/scripts/handoff.py" --new handoff.md
 ```
 
-On Windows, run `python` instead of `python3`. The script records the branch, the last commit, and a hash of each uncommitted file, and adds headings to fill in. It lists the note in `.git/info/exclude`, so git ignores it on this machine only.
+On Windows, run `python` instead of `python3`. Outside Claude Code, `${CLAUDE_SKILL_DIR}` is the folder of this file. The script records the branch, the last commit, and a hash of each uncommitted file, and adds headings to fill in. It lists the note in `.git/info/exclude`, so git ignores it on this machine only.
 
 Then replace every `<...>`:
 
@@ -46,9 +46,10 @@ Delete the note when the work is finished.
 
 ## Limits
 
+- Effect not measured: we have not compared sessions that start with such a note and without one. Skip it when the work is finished, when the next step fits in one sentence, or when you stay on this machine: `claude --continue` reopens the last conversation.
 - Git facts are checked. Whether "Done" or "Ruled out" is true cannot be.
 - Files that git ignores are not recorded, and neither is anything outside the repository, such as a database or a deployment.
-- Continuing on the same machine? `claude --continue` reopens the last conversation, which needs no note.
+- In a shallow clone, the commit the note was written on may be missing. The check then says so and asks for `git fetch --unshallow`.
 
 ## Remember
 
