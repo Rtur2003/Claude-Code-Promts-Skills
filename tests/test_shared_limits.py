@@ -1,5 +1,6 @@
 """The shared readers on input that nobody writes by hand: no quadratic time, no crash that a caller does not expect."""
 
+import json
 import sys
 import time
 import unittest
@@ -71,7 +72,8 @@ class SameResult(unittest.TestCase):
 
 class Nesting(unittest.TestCase):
     def test_a_notebook(self):
-        with self.assertRaises(notebook_cells.NotebookError):
+        # How deep Python reads before it gives up depends on the build, so it says too deep or cut off. This text is both.
+        with self.assertRaises((notebook_cells.NotebookError, json.JSONDecodeError)):
             notebook_cells.read_ipynb('{"cells": ' + "[" * 100_000)
 
 

@@ -1356,7 +1356,7 @@ class WithoutBash(unittest.TestCase):
         for path, expected in (("C:\\w\\.env", True), ("/w/.env.local", True), ("cat ~/.ssh/id_rsa", True), (".env.example", False), ("id_rsa.pub", False), ("src/env.ts", False)):
             self.assertEqual(bool(re.search(self.patterns["Files"], path, re.I)), expected, path)
 
-    @unittest.skipUnless(shutil.which("powershell"), "needs Windows PowerShell")
+    @unittest.skipUnless(os.name == "nt" and shutil.which("powershell"), "needs Windows PowerShell")
     def test_the_registered_command_in_powershell(self):
         """What Claude Code starts on Windows without Git Bash: the same line, read by PowerShell."""
         key = "gh" + "p_" + TAIL[:36]

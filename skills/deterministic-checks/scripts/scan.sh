@@ -72,6 +72,7 @@ if [ "$in_git" = 1 ] && [ "$named_files" = 1 ]; then
 fi
 export ignored_files
 
+windows="$(pwd -W 2>/dev/null)" || windows=""      # C:/work, the name of this folder in Git Bash; other systems have no -W
 files=(); packages=(); named=""; text=0; last=""
 shopt -s nocasematch
 while IFS= read -r -d '' path; do
@@ -81,7 +82,7 @@ while IFS= read -r -d '' path; do
   [ -f "$path" ] || continue                       # a pipe or a socket would never end
   # What a tracked link points to is scanned under its own name, or is not part of the repository.
   if [ "$in_git" = 1 ] && [ "$named_files" = 0 ] && [ -L "$path" ]; then continue; fi
-  case "$path" in "$PWD"/*) path="${path#"$PWD"/}" ;; esac
+  case "$path" in "$PWD"/*) path="${path#"$PWD"/}" ;; *) if [ -n "$windows" ]; then path="${path//\\//}"; path="${path#"$windows"/}"; fi ;; esac
   case "$path" in /*|[A-Za-z]:*) full="$path" ;; *) full="./${path#./}" ;; esac
   files+=("$full")
   case "$path" in package.json|*/package.json) packages+=("$full") ;; esac

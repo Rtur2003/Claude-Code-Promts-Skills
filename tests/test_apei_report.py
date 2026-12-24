@@ -325,12 +325,16 @@ class Repositories(TempCase):
         names = ['we"ird.py', "back\\slash.py", "tab\tx.py", "new\nline.py", "two words.py", "ö.py", " b/c.py"]
         raw = os.fsencode(str(self.root)) + b"/caf\xe9.py"
         write(self.root, dict.fromkeys(names, "x\n"))
-        with open(raw, "wb") as file:
-            file.write(b"x = '\xe9'\n")
+        try:
+            with open(raw, "wb") as file:
+                file.write(b"x = '\xe9'\n")
+            names.append("caf\udce9.py")
+        except OSError:                                                    # macOS stores only names that are UTF-8
+            raw = None
         self.git("add", "-A")
-        names.append("caf\udce9.py")
         self.assertEqual(sorted(self.added()), sorted(names))
-        self.assertEqual(self.added()["caf\udce9.py"], {1: "x = '\ufffd'"})
+        if raw:
+            self.assertEqual(self.added()["caf\udce9.py"], {1: "x = '\ufffd'"})
         self.assertLessEqual(set(names), set(apei_report.walk(self.root)))
         for form in ("text", "json", "sarif", "github"):  # and such a name can be printed
             output = finish(report(("LOW", "r", "caf\udce9.py", 1)), "--format", form)[1]
