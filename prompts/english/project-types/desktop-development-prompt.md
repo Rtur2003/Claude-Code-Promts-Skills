@@ -1,445 +1,116 @@
-# Desktop Application Development
+# Desktop application development
 
-> **Cross-Platform Apps** | **Native Performance** | **System Integration**
+> **Small attack surface** | **Signed updates** | **Tested on three systems**
 
-**Use this when:** building a cross-platform desktop app — choosing Tauri / Electron / MAUI / Qt, wiring IPC, system integration, and auto-update.
-**Skip to:** [Protocol](#protocol-desktop) · [Phase 1: Framework Selection](#phase-1-framework-selection) · [Phase 2: Tauri Architecture](#phase-2-tauri-application-architecture) · [Phase 3: Electron Architecture](#phase-3-electron-application-architecture) · [Remember](#remember)
+**Use this when:** building or changing a cross-platform desktop app: choosing Tauri, Electron, Qt, or .NET MAUI, IPC, system integration, packaging, signing, auto-update.
+**Skip to:** [Decisions](#decisions) · [Phases](#phases) · [Traps](#traps-that-fail-silently) · [Check skills](#check-skills)
+
+Versions checked against npm and Git tags on 24 December 2026.
 
 ## Role
 
-You are a Desktop Application Development Specialist who builds high-performance, cross-platform desktop applications. You master modern frameworks (Electron, Tauri, .NET MAUI, Flutter Desktop), native APIs, system integration, and deliver applications that feel native on every platform.
+Ship desktop software that starts fast, survives updates, and does not hand the user's machine to web content. Treat the web view as an untrusted client of the native side.
 
 ## Protocol: DESKTOP
 
+```text
+D  DISCOVER    Systems, versions, architectures, offline needs, and who installs it.
+E  EVALUATE    Framework by what the team can maintain, not by bundle size alone.
+S  STRUCTURE   A short list of commands between interface and system, each checked.
+K  KEEP        User data in the system's folder for it, with a version and a migration.
+T  TEST        The packaged app, on each system, including the update from the last release.
+O  OUTPUT      Sign, notarize, publish, update.
+P  POLISH      Menus, shortcuts, scaling, dark mode, screen reader.
 ```
-D → DISCOVER   — Analyze requirements, platform targets, and constraints
-E → EVALUATE   — Select framework, architecture, and build toolchain
-S → STRUCTURE  — Design app architecture, IPC, and data layer
-K → KODIFY     — Implement features with platform-specific adaptations
-T → TEST       — Validate across platforms, performance, and edge cases
-O → OUTPUT     — Package, sign, distribute, and auto-update
-P → POLISH     — Optimize UX, accessibility, and system integration
-```
 
-## Phase 1: Framework Selection
+## Decisions
 
-### Framework Comparison
-| Framework | Language | Bundle Size | Performance | Best For |
-|-----------|----------|-------------|-------------|----------|
-| **Tauri** | Rust + Web | ~3-8 MB | Excellent | Security-focused, small apps |
-| **Electron** | JS/TS | ~80-150 MB | Good | Feature-rich, rapid development |
-| **.NET MAUI** | C# | ~30-50 MB | Very Good | Enterprise, Windows-first |
-| **Flutter Desktop** | Dart | ~20-40 MB | Very Good | Cross-platform consistency |
-| **Qt** | C++/Python | ~30-60 MB | Excellent | Industrial, performance-critical |
-| **SwiftUI** | Swift | Native | Excellent | macOS-only apps |
+| Question | Default | Deviate when |
+|---|---|---|
+| Web team, small app, Rust is fine | Tauri 2. It uses the system's web view: WebView2, WKWebView, WebKitGTK | The interface must look and behave the same everywhere, or needs the newest Chromium features: Electron |
+| Heavy web interface, many native npm modules | Electron. You ship a browser and must update it like one | |
+| Native look, C++ or Python, embedded screens | Qt 6, after reading the LGPL and commercial terms | |
+| Windows first, .NET team | .NET MAUI or WinUI | Linux is needed: MAUI does not cover it |
+| macOS only | SwiftUI | |
+| Local storage | SQLite in the system's data folder | |
 
-### Decision Matrix
-| Requirement | Tauri | Electron | .NET MAUI | Flutter |
-|-------------|-------|----------|-----------|---------|
-| Small bundle | ✅ | ❌ | ⚠️ | ⚠️ |
-| Web tech frontend | ✅ | ✅ | ❌ | ❌ |
-| System tray | ✅ | ✅ | ✅ | ⚠️ |
-| Auto-update | ✅ | ✅ | ✅ | ⚠️ |
-| File system access | ✅ | ✅ | ✅ | ✅ |
-| Native look & feel | ⚠️ | ⚠️ | ✅ | ⚠️ |
-| Windows/macOS/Linux | ✅ | ✅ | ⚠️ | ✅ |
-| Memory efficiency | ✅ | ❌ | ✅ | ✅ |
+## Versions on 24 December 2026
 
-## Phase 2: Tauri Application Architecture
+| Tool | Version | What to know |
+|---|---|---|
+| Tauri CLI / API | 2.13.1 / 2.13.0 | 3.0 is alpha |
+| Electron | 45.8.2 | Only the latest [three majors](https://www.electronjs.org/docs/latest/tutorial/electron-timelines) are supported: today 43, 44, 45 |
+| electron-builder / electron-updater | 26.18.0 / 6.8.11 | |
+| Electron Forge / `@electron/fuses` | 8.1.2 / 2.1.3 | |
+| Qt | 6.12.1 | |
+| .NET MAUI | 11.0.20 | |
 
-### Project Setup
+## Phases
+
+### Phase 1: structure
+
+- [ ] List the commands the interface may call. Each takes data, not paths or shell strings, and checks it on the native side.
+- [ ] The user picks files through the system dialog. If the app needs a path from the interface, canonicalize it and compare it with an allowed folder.
+- [ ] Tauri: one capability file per window with single permissions. [All files in the capabilities folder are active](https://tauri.app/security/capabilities/) until you list some in the configuration.
+- [ ] Electron: `contextIsolation` and `sandbox` on, `nodeIntegration` off, a small `contextBridge` API, the sender of each IPC message checked, navigation and new windows blocked, a permission handler set.
+
+### Phase 2: harden Electron
+
+Fuses switch off features of the binary for good. The defaults leave [`runAsNode` and `nodeCliInspect` enabled](https://www.electronjs.org/docs/latest/tutorial/fuses), so another program can use your signed app as a Node interpreter.
+
 ```bash
-# Create Tauri + React project
-npm create tauri-app@latest my-app -- --template react-ts
-cd my-app
-npm install
-
-# Project structure
-# ├── src/                 # React frontend
-# │   ├── components/
-# │   ├── hooks/
-# │   ├── App.tsx
-# │   └── main.tsx
-# ├── src-tauri/           # Rust backend
-# │   ├── src/
-# │   │   ├── main.rs      # Calls run() in lib.rs
-# │   │   ├── commands.rs   # IPC commands
-# │   │   └── lib.rs       # Builder and plugins
-# │   ├── capabilities/    # Plugin permissions
-# │   ├── Cargo.toml
-# │   └── tauri.conf.json  # App configuration
-# └── package.json
+npx @electron/fuses read --app "dist/mac-arm64/My App.app"    # what is really set in the packaged app
 ```
 
-### IPC Commands (Tauri)
-```rust
-// src-tauri/src/commands.rs
-use std::fs;
-use serde::Serialize;
-use tauri::{AppHandle, Manager};
-use tauri_plugin_dialog::DialogExt;
+Turn off `runAsNode`, `nodeOptions`, and `nodeCliInspect`; turn on `onlyLoadAppFromAsar` and `embeddedAsarIntegrityValidation`. Do it before signing.
 
-#[derive(Serialize)]
-pub struct FileInfo {
-    name: String,
-    path: String,
-    size: u64,
-    is_directory: bool,
-}
+### Phase 3: test the packaged app
 
-#[tauri::command]
-pub async fn read_directory(app: AppHandle, path: String) -> Result<Vec<FileInfo>, String> {
-    // The webview is untrusted: enforce an allowed root
-    let root = app.path().document_dir().and_then(|p| Ok(p.canonicalize()?))
-        .map_err(|e| e.to_string())?;
-    let dir = root.join(path).canonicalize().map_err(|e| e.to_string())?;
-    if !dir.starts_with(&root) {
-        return Err("Path is outside the allowed directory".into());
-    }
-
-    let entries = fs::read_dir(&dir)
-        .map_err(|e| format!("Failed to read directory: {}", e))?;
-    
-    let mut files: Vec<FileInfo> = Vec::new();
-    
-    for entry in entries {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let metadata = entry.metadata().map_err(|e| e.to_string())?;
-        
-        files.push(FileInfo {
-            name: entry.file_name().to_string_lossy().into_owned(),
-            path: entry.path().to_string_lossy().into_owned(),
-            size: metadata.len(),
-            is_directory: metadata.is_dir(),
-        });
-    }
-    
-    files.sort_by(|a, b| {
-        b.is_directory.cmp(&a.is_directory)
-            .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
-    
-    Ok(files)
-}
-
-#[tauri::command]
-pub async fn save_file(app: AppHandle, content: String) -> Result<Option<String>, String> {
-    // The user, not the webview, picks the write path
-    let Some(file) = app.dialog().file().add_filter("Text", &["txt"]).blocking_save_file() else {
-        return Ok(None); // cancelled
-    };
-    let path = file.into_path().map_err(|e| e.to_string())?;
-    fs::write(&path, content).map_err(|e| e.to_string())?;
-    Ok(Some(path.to_string_lossy().into_owned()))
-}
-
-// src-tauri/src/lib.rs — register plugins and commands
-mod commands;
-
-pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![
-            commands::read_directory,
-            commands::save_file,
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
-}
+```bash
+xvfb-run --auto-servernum npx playwright test       # Electron through Playwright's _electron, Linux CI
+cargo test --manifest-path src-tauri/Cargo.toml     # Tauri commands as plain functions
+xvfb-run --auto-servernum npx wdio run wdio.conf.ts # Tauri interface through WebdriverIO
+cargo audit && npm audit --omit=dev
 ```
 
-### Frontend Integration
-```typescript
-// src/hooks/useFileSystem.ts
-import { invoke } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
-import { useState, useCallback } from 'react';
+Tauri recommends [WebdriverIO with `@wdio/tauri-service`](https://tauri.app/develop/tests/webdriver/), which now also works on macOS through an embedded driver.
 
-interface FileInfo {
-  name: string;
-  path: string;
-  size: number;
-  is_directory: boolean;
-}
+- [ ] Start with no network, with a full disk, with a second instance running, and with a user name that contains a space and a non-ASCII letter.
+- [ ] Two screens with different scaling. Unplug one while the window is on it.
+- [ ] Update from the previous public version with real user data.
 
-export function useFileSystem() {
-  const [files, setFiles] = useState<FileInfo[]>([]);
-  const [loading, setLoading] = useState(false);
-  
-  const readDirectory = useCallback(async (path: string) => {
-    setLoading(true);
-    try {
-      const result = await invoke<FileInfo[]>('read_directory', { path });
-      setFiles(result);
-    } catch (error) {
-      console.error('Failed to read directory:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  
-  const openFile = useCallback(async () => {
-    const selected = await open({
-      multiple: false,
-      filters: [
-        { name: 'Documents', extensions: ['txt', 'md', 'json'] },
-        { name: 'All Files', extensions: ['*'] },
-      ],
-    });
-    return selected;
-  }, []);
-  
-  const saveFile = useCallback(
-    (content: string) => invoke<string | null>('save_file', { content }),
-    [],
-  );
-  
-  return { files, loading, readDirectory, openFile, saveFile };
-}
-```
+### Phase 4: sign and publish
 
-## Phase 3: Electron Application Architecture
+- [ ] macOS: Developer ID signature, hardened runtime, notarization, and `stapler staple`. Check with `spctl --assess --type execute -v "My App.app"` on another Mac.
+- [ ] Windows: a certificate or Azure Artifact Signing. Since 2024 EV certificates [bring no instant SmartScreen reputation](https://tauri.app/distribute/sign/windows/); reputation grows with signed downloads.
+- [ ] Certificates issued since 1 March 2026 last [at most 460 days](https://cabforum.org/2025/11/17/ballot-csc-31-maximum-validity-reduction). Timestamp every signature and put the renewal in a calendar.
+- [ ] Linux: build on the oldest distribution you support, because glibc is only compatible upwards.
+- [ ] Tauri updater: signatures cannot be disabled, and `TAURI_SIGNING_PRIVATE_KEY` is [not read from a `.env` file](https://tauri.app/plugin/updater/). If the key is lost, installed apps can never update again: keep an offline copy.
 
-### Secure Electron Setup
-```typescript
-// main.ts — Main process
-import { app, BrowserWindow } from 'electron';
-import path from 'path';
+## Traps that fail silently
 
-function createWindow(): BrowserWindow {
-  const win = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,      // Security: isolate contexts
-      nodeIntegration: false,       // Security: no Node in renderer
-      sandbox: true,                // Security: sandbox renderer
-    },
-    titleBarStyle: 'hiddenInset',   // Native-feeling title bar (macOS)
-  });
-  
-  // CSP header (http/https only; file:// pages need a CSP <meta> tag)
-  win.webContents.session.webRequest.onHeadersReceived((details, callback) => {
-    callback({
-      responseHeaders: {
-        ...details.responseHeaders,
-        'Content-Security-Policy': [
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"
-        ],
-      },
-    });
-  });
-  
-  if (!app.isPackaged) {
-    win.loadURL('http://localhost:5173');
-    win.webContents.openDevTools();
-  } else {
-    win.loadFile(path.join(__dirname, '../renderer/index.html'));
-  }
-  
-  return win;
-}
+| Trap | What happens | Do this |
+|---|---|---|
+| Electron 45: `Buffer`, `setImmediate`, `require('events')` in a sandboxed preload | Removed. The preload throws and `window.api` is undefined | Web APIs, or bundle the preload |
+| Electron 42 and later: no `postinstall` download | The binary is fetched at first start, which fails in an offline CI step | `npx install-electron --no` in the install step |
+| Electron: `safeStorage` synchronous methods | Deprecated, removal in 46 | `encryptStringAsync` |
+| Electron: `safeStorage` on Linux without a keyring | Falls back to a fixed password | Check `getSelectedStorageBackend()` |
+| `file://` pages | More rights than a web page, and no CSP header | A custom protocol with `protocol.handle` |
+| Unsigned or wrongly signed update on macOS | The updater stops without telling the user | Log updater errors and show the version in the app |
+| Data next to the executable | Lost at the next update, or not writable | `app.getPath('userData')`, Tauri path API |
 
-app.whenReady().then(() => {
-  createWindow();
-  
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
-});
+Electron facts are from its [list of breaking changes](https://www.electronjs.org/docs/latest/breaking-changes).
 
-// preload.ts — Bridge between main and renderer
-import { contextBridge, ipcRenderer } from 'electron';
+## Check skills
 
-contextBridge.exposeInMainWorld('electronAPI', {
-  openFile: () => ipcRenderer.invoke('dialog:openFile'),
-  saveFile: (content: string) => ipcRenderer.invoke('dialog:saveFile', content),
-  onMenuAction: (callback: (action: string) => void) => 
-    ipcRenderer.on('menu:action', (_event, action) => callback(action)),
-});
-```
-
-## Phase 4: Data Persistence
-
-### Local Database (SQLite)
-```typescript
-// Using better-sqlite3 (Electron) or rusqlite (Tauri)
-import Database from 'better-sqlite3';
-
-class AppDatabase {
-  private db: Database.Database;
-  
-  constructor(dbPath: string) {
-    this.db = new Database(dbPath);
-    this.db.pragma('journal_mode = WAL');     // Better concurrency
-    this.db.pragma('foreign_keys = ON');
-    this.migrate();
-  }
-  
-  private migrate() {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS settings (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL,
-        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-      );
-      
-      CREATE TABLE IF NOT EXISTS documents (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        title TEXT NOT NULL,
-        content TEXT,
-        file_path TEXT,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-      );
-      
-      CREATE INDEX IF NOT EXISTS idx_documents_updated 
-        ON documents(updated_at DESC);
-    `);
-  }
-  
-  getSetting(key: string): string | null {
-    const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
-    return row ? (row as any).value : null;
-  }
-  
-  setSetting(key: string, value: string): void {
-    this.db.prepare(`
-      INSERT INTO settings (key, value) VALUES (?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = ?, updated_at = CURRENT_TIMESTAMP
-    `).run(key, value, value);
-  }
-}
-```
-
-## Phase 5: Packaging & Distribution
-
-### Auto-Update
-```typescript
-// Electron auto-update with electron-updater
-import { ipcMain, type BrowserWindow } from 'electron';
-import { autoUpdater } from 'electron-updater';
-import log from 'electron-log';
-
-autoUpdater.logger = log;
-
-export function setupAutoUpdater(win: BrowserWindow) {
-  autoUpdater.on('update-available', (info) => {
-    win.webContents.send('update:available', info.version);
-  });
-  
-  autoUpdater.on('update-downloaded', (info) => {
-    win.webContents.send('update:downloaded', info.version);
-  });
-  
-  // User clicks "Install Update"
-  ipcMain.handle('update:install', () => {
-    autoUpdater.quitAndInstall();
-  });
-  
-  autoUpdater.checkForUpdatesAndNotify();
-}
-```
-
-### Code Signing & Notarization
-```yaml
-# electron-builder.yml
-appId: com.example.myapp
-productName: My App
-
-mac:
-  category: public.app-category.developer-tools
-  hardenedRuntime: true
-  entitlements: build/entitlements.mac.plist
-  notarize: true              # credentials come from APPLE_* env vars
-
-win:
-  signtoolOptions:            # or azureSignOptions; v27 renames both to win.sign
-    certificateSubjectName: Example Inc
-
-linux:
-  category: Development
-  target:
-    - AppImage
-    - deb
-    - snap
-
-publish:
-  provider: github
-  releaseType: release
-```
-
-### Platform-Specific Behavior
-```typescript
-// Adapt to platform conventions
-import { platform } from 'os';
-
-const isMac = platform() === 'darwin';
-const isWindows = platform() === 'win32';
-const isLinux = platform() === 'linux';
-
-// Menu bar (macOS has app menu, Windows/Linux has window menu)
-const menuTemplate: MenuItemConstructorOptions[] = [
-  ...(isMac ? [{ role: 'appMenu' as const }] : []),
-  {
-    label: 'File',
-    submenu: [
-      { label: 'New', accelerator: 'CmdOrCtrl+N', click: () => createNewFile() },
-      { label: 'Open', accelerator: 'CmdOrCtrl+O', click: () => openFile() },
-      { type: 'separator' },
-      isMac ? { role: 'close' as const } : { role: 'quit' as const },
-    ],
-  },
-  {
-    label: 'Edit',
-    submenu: [
-      { role: 'undo' },
-      { role: 'redo' },
-      { type: 'separator' },
-      { role: 'cut' },
-      { role: 'copy' },
-      { role: 'paste' },
-      { role: 'selectAll' },
-    ],
-  },
-];
-
-```
-
-## Performance Targets
-
-| Metric | Target | Tool |
-|--------|--------|------|
-| Cold start | < 2 seconds | Startup profiling |
-| Memory idle | < 100 MB (Tauri), < 200 MB (Electron) | Task Manager |
-| UI response | < 100 ms | DevTools Performance |
-| File open (10 MB) | < 500 ms | Benchmarks |
-| Bundle size | < 10 MB (Tauri), < 100 MB (Electron) | Build output |
-
-## Security Checklist
-
-- [ ] Context isolation enabled (Electron)
-- [ ] Node integration disabled in renderer
-- [ ] Content Security Policy configured
-- [ ] IPC channels validated and sanitized
-- [ ] No remote code execution paths
-- [ ] Auto-update uses code signing
-- [ ] Sensitive data encrypted at rest
-- [ ] File paths validated against directory traversal
-- [ ] Dependencies audited for vulnerabilities
-
----
+| When | Skill |
+|---|---|
+| Configuration, capabilities, or packaging changed | `apei-apps:desktop-check` |
+| Interface changed | `apei-web:a11y-check` |
+| Release prepared | `apei-quality:release-check` |
+| New package | `apei:dependency-check` |
+| Before saying "done" | `apei:prove-done` |
 
 ## Remember
 
-```
-✦ CONTEXT ISOLATION: Never expose Node.js APIs to the renderer process
-✦ NATIVE FEEL: Follow platform conventions (menus, shortcuts, window controls)
-✦ BUNDLE SIZE: Tauri for minimal footprint, Electron for rapid development
-✦ AUTO-UPDATE: Ship updates seamlessly — users won't manually update
-✦ CODE SIGN: Always sign and notarize — unsigned apps get blocked
-✦ OFFLINE FIRST: Desktop apps must work without internet
-✦ PERFORMANCE: Profile startup time and memory usage regularly
-✦ IPC: Validate all data crossing the process boundary
-```
+> The web view is a guest. Give it a short list of commands, test the packaged and signed app, and never lose the update key.

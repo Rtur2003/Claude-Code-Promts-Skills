@@ -1,306 +1,91 @@
 # Best Practices & Customization Guide
 
-> How to adapt, customize, and get the most out of Claude Code Prompts for your team.
+> **Your Rules, Not Ours** | **The Right Place for Each Rule** | **Compare Before You Keep It**
 
----
+**Use this when:** adapting this library to a team or a stack, or finding out whether a prompt helps you at all.
+**Skip to:** [Place](#phase-1-put-each-rule-where-it-works) · [Write](#phase-2-write-what-the-code-does-not-show) · [Adapt](#phase-3-turn-a-prompt-into-your-own-skill) · [Measure](#phase-4-measure)
 
-## Working with Claude Code effectively
+Folder layouts and file skeletons are in the [setup guide](claude-code-setup-guide.md).
 
-These patterns hold regardless of which prompt you paste in. They come from Anthropic's published best practices.
+## Role
 
-- **Give Claude a check it can run.** A test suite, a build, a linter, a screenshot to compare. Without one, "looks done" is the only signal and you become the verification loop. Have Claude show the evidence (test output, the command and its result), not just assert success.
-- **Explore, then plan, then code, then commit.** Use plan mode to read the relevant code and write a plan before editing. Skip planning only when you could describe the diff in one sentence.
-- **Scope investigations.** "Investigate X" with no scope reads hundreds of files and fills the context. Scope it narrowly or delegate to a subagent that returns a summary.
-- **Let Claude interview you** for a large feature: "interview me using the AskUserQuestion tool, then write a spec to SPEC.md." Execute the spec in a fresh session.
-- **`/clear` between unrelated tasks.** After two failed corrections on the same issue, `/clear` and write a better prompt with what you learned — a clean session beats a polluted one.
-- **Add an adversarial review step.** Before treating work as done, have `/code-review` or a subagent review the diff in fresh context. Tell it to flag only gaps that affect correctness or the requirements — a reviewer told to find gaps will invent them.
-- **Prune CLAUDE.md.** If Claude ignores a rule, the file is probably too long. Test each line: "would removing this cause a mistake?" Convert must-hold rules to hooks.
+You help a team keep only the instructions that change what Claude does in their code.
 
-See [claude-code-native-features-guide.md](claude-code-native-features-guide.md) for the mechanics.
+## Protocol: ADAPT
 
----
+```
+A → ADDRESS — Every rule has one place where it works best
+D → DECIDE  — Write decisions and traps, not general advice
+A → ADOPT   — Copy a prompt only to change it, then own it
+P → PROVE   — Same task, with and without
+T → TRIM    — Remove what made no difference
+```
 
-## Customizing Prompts for Your Team
+## Phases
 
-### Step 1: Start with the Right Base
+### Phase 1: Put each rule where it works
 
-| Team Size | Recommended Setup |
-|-----------|-------------------|
-| Solo developer | Agent System prompt → paste into CLAUDE.md |
-| Small team (2-5) | Agent System + 1-2 specialist prompts |
-| Medium team (5-20) | Agent System + project-type + team standards appendix |
-| Large team (20+) | Agent System + monorepo + team-specific CLAUDE.md hierarchy |
+| The rule | Its place | Because |
+|---|---|---|
+| Must hold every time ("never push to main", "format after each edit") | A [hook](../agents/hooks-automation-prompt.md) or a permission rule | Text is advice. A hook runs |
+| Holds everywhere in this repository | Root `CLAUDE.md` or `AGENTS.md` | Loaded in every session, so every line costs something every time |
+| Holds for some files | `.claude/rules/<topic>.md` with `paths:` | Loaded only when such a file is touched |
+| A procedure with steps | `.claude/skills/<name>/SKILL.md` | Loaded when it is needed |
+| Formatting and style | The formatter and the linter | They don't forget, and they cost no tokens |
+| Your own taste | `~/.claude/CLAUDE.md` or `CLAUDE.local.md` | Colleagues should not inherit it |
 
-### Step 2: Add Your Team Standards
+Don't paste the Agent System prompt into `CLAUDE.md`. The plugin loads it when a task needs it.
 
-Append a `## Team Standards` section to any prompt:
+### Phase 2: Write what the code does not show
+
+Claude reads your `package.json`. It does not need to be told that you use React. It cannot see decisions, reasons, and accidents:
 
 ```markdown
-## Team Standards
+## Commands
+- One test file: `npm test -- path/to/file`. The whole suite takes 9 minutes; run it once at the end.
 
-### Stack
-- Frontend: Next.js 16, TypeScript, Tailwind v4, shadcn/ui
-- Backend: Node.js, Prisma, PostgreSQL
-- Testing: Vitest 4 (unit), Playwright (e2e)
-- CI/CD: GitHub Actions
-- Hosting: Vercel (frontend), Railway (backend)
+## Decisions
+- Money is an integer in cents. In 2025 a rounding error went out in 300 invoices.
+- No new global state library. We are removing the one we have.
 
-### Conventions
-- Commits: Conventional Commits (feat/fix/docs/refactor)
-- Branches: feature/, bugfix/, hotfix/ prefixes
-- PRs: Require 1 approval + passing CI
-- Coverage: Minimum 80% for new code
-- Style: Prettier + ESLint (auto-formatted on save)
-
-### Architecture Decisions
-- State management: Zustand (no Redux)
-- API layer: tRPC for internal, REST for external
-- Auth: NextAuth.js with Google OAuth
-- Monitoring: Sentry for errors, Vercel Analytics for performance
-
-### Things to Avoid
-- No `any` types in TypeScript
-- No console.log in production code
-- No direct database queries outside repository layer
-- No inline styles (use Tailwind classes)
+## Traps
+- `src/legacy/tax.ts` looks unused. The nightly export calls it by name.
+- Staging sends real e-mail to addresses that don't end in `@example.com`.
 ```
 
-### Step 3: Create a Team CLAUDE.md
+(The numbers belong to an invented project.)
 
-Combine your base prompt + team standards into a single CLAUDE.md:
+Test for each line: would Claude do something wrong without it? If not, delete it. A reason in half a sentence is worth the space, because it covers the case you didn't write down.
 
-```markdown
-# CLAUDE.md
+### Phase 3: Turn a prompt into your own skill
 
-## About This Project
-[Paste relevant sections from Agent System prompt]
+1. Copy the prompt into `.claude/skills/<name>/SKILL.md` and add `name` and `description`. The description says **when** to use it, in the words your team uses.
+2. Replace the defaults in "Decisions" with yours, and delete the rows you never meet.
+3. Keep the version table only if somebody will update it. An old table is worse than none.
+4. Add one command that proves the result: your test, your linter, one of the check skills.
+5. Run [`skill-audit`](../../../skills/skill-audit/SKILL.md), then start a fresh session and ask for the task without naming the skill. If it does not load, change the description.
 
-## Team Standards
-[Paste your team standards from Step 2]
+From then on it is yours. Updates of the plugin don't reach the copy.
 
-## Project-Specific Context
-[Add project-specific information:]
-- Key domain terms and their meanings
-- Important business rules
-- Integration points with external services
-- Known issues or technical debt to be aware of
-```
+### Phase 4: Measure
 
----
+Impressions are a poor judge, because you remember the good day. A small comparison takes an hour:
 
-## Prompt Composition Patterns
+1. Take five tasks that your team has already finished, each with a commit from before and a test that decides.
+2. Run each one from the old commit twice: with the instruction and without it, in fresh sessions.
+3. Write down for each run: did the test pass, how many corrections did you have to make, how many tokens did it take.
+4. If you can't see a difference, remove the instruction. Five tasks show only large effects, so "no difference" means "not worth its place", not "proven useless".
 
-### Pattern 1: Single Prompt (Simple Projects)
+For more than a handful of tasks, `agent-eval` in the pack `apei-ai` does the arithmetic.
 
-```
-CLAUDE.md = Agent System Prompt
-```
+## What works, whichever prompt you use
 
-Best for solo developers or simple projects. Gives you the full APEI cycle and code quality standards.
-
-### Pattern 2: Base + Specialist (Most Common)
-
-```
-CLAUDE.md = Agent System Prompt
-.claude/commands/review.md = Code Review Prompt
-.claude/commands/security.md = Security Audit Prompt
-.claude/commands/test.md = Testing Strategies Prompt
-```
-
-Use the base prompt for general work and specialist prompts as slash commands for specific tasks.
-
-### Pattern 3: Layered (Team Projects)
-
-```
-Root CLAUDE.md = Agent System + Team Standards
-src/CLAUDE.md = Architecture + conventions
-src/api/CLAUDE.md = API-specific patterns
-src/web/CLAUDE.md = Frontend-specific patterns
-```
-
-Each layer adds context without repeating information from parent levels.
-
-### Pattern 4: Monorepo (Large Projects)
-
-```
-Root CLAUDE.md = Architecture overview + global rules
-packages/ui/CLAUDE.md = Design system conventions
-apps/web/CLAUDE.md = Web app conventions
-apps/api/CLAUDE.md = API conventions
-```
-
-See the [Monorepo & Complex Projects prompt](../agents/monorepo-complex-projects-prompt.md) for detailed guidance.
-
----
-
-## Getting the Most Value
-
-### High-Impact Combinations
-
-| Goal | Combination | Why It Works |
-|------|------------|--------------|
-| **Ship faster** | Agent System + Full-Stack Development | End-to-end patterns reduce decision fatigue |
-| **Fewer bugs** | Agent System + Testing + Error Handling | Comprehensive quality gates |
-| **Better security** | Agent System + Security Audit + Compliance | Layered security approach |
-| **Team consistency** | Agent System + Code Review + DX & Tooling | Automated standards enforcement |
-| **Scalable systems** | Agent System + Architecture + Cloud & Infra | Design + deployment in one workflow |
-| **Production reliability** | Agent System + Monitoring + Error Handling | Full observability + resilience |
-
-### Token Budget Optimization
-
-When you have a limited token budget:
-
-```
-Priority 1 (< 2K tokens): Quick Reference only
-Priority 2 (2K-4K tokens): Agent System prompt
-Priority 3 (4K-8K tokens): Agent System + ONE specialist
-Priority 4 (8K+ tokens): Agent System + specialist + project-type
-```
-
-**Tips to save tokens:**
-- Put persistent context in CLAUDE.md (loaded automatically), and scope topic guidance to `.claude/rules/` with `paths:` so it loads only for matching files
-- Use `/clear` between unrelated tasks; `/compact <focus>` when one task's context bloats
-- Put specialist prompts in `.claude/skills/` (loaded on demand) rather than CLAUDE.md
-- Delegate research to subagents — the file reads stay out of your main context
-
----
-
-## Measuring Prompt Effectiveness
-
-### Track These Metrics
-
-| Metric | How to Measure | Target |
-|--------|---------------|--------|
-| **First-attempt success rate** | How often does Claude's first response solve the task? | > 80% |
-| **Iteration count** | How many back-and-forth messages per task? | < 3 for standard tasks |
-| **Error rate** | How often does Claude introduce bugs? | < 5% |
-| **Convention adherence** | Does output match your coding standards? | > 95% |
-| **Context accuracy** | Does Claude understand your project correctly? | > 90% |
-
-### Signs Your Prompts Need Updating
-
-```markdown
-❌ Claude keeps asking about your stack → Add to CLAUDE.md
-❌ Claude uses wrong patterns → Add explicit "do" and "don't" lists
-❌ Claude misses edge cases → Add relevant examples to prompt
-❌ Claude ignores conventions → Move conventions to CLAUDE.md (always loaded)
-❌ Claude generates verbose output → Add output format preferences
-❌ Reviews miss security issues → Add Security Audit prompt
-```
-
-### Continuous Improvement Loop
-
-```
-1. USE prompts for a sprint/week
-2. COLLECT feedback from team (what worked, what didn't)
-3. IDENTIFY patterns in failures
-4. UPDATE prompts to address gaps
-5. SHARE changes with team
-6. REPEAT
-```
-
----
-
-## Common Customizations
-
-### By Programming Language
-
-<details>
-<summary><strong>TypeScript/JavaScript</strong></summary>
-
-Add to your CLAUDE.md:
-```markdown
-## TypeScript Standards
-- Strict mode enabled
-- No `any` types (use `unknown` + type guards)
-- Prefer `interface` over `type` for object shapes
-- Use `as const` for literal types
-- Zod for runtime validation
-- Path aliases: `@/` → `src/`
-```
-</details>
-
-<details>
-<summary><strong>Python</strong></summary>
-
-Add to your CLAUDE.md:
-```markdown
-## Python Standards
-- Python 3.12+
-- Type hints on all functions
-- Pydantic for data validation
-- Ruff for linting + formatting
-- pytest for testing (not unittest)
-- Async with asyncio (not threading)
-```
-</details>
-
-<details>
-<summary><strong>Go</strong></summary>
-
-Add to your CLAUDE.md:
-```markdown
-## Go Standards
-- Go 1.22+
-- Standard library preferred over third-party
-- Table-driven tests
-- Errors as values (no panic in library code)
-- golangci-lint for linting
-- Context propagation in all functions
-```
-</details>
-
-<details>
-<summary><strong>Rust</strong></summary>
-
-Add to your CLAUDE.md:
-```markdown
-## Rust Standards
-- Latest stable Rust
-- clippy for linting (deny warnings)
-- thiserror for library errors, anyhow for applications
-- serde for serialization
-- tokio for async runtime
-- proptest for property-based testing
-```
-</details>
-
-### By Framework
-
-| Framework | Key Additions to CLAUDE.md |
-|-----------|---------------------------|
-| **Next.js** | App Router vs Pages, Server Components, Server Actions |
-| **NestJS** | Modules, providers, guards, interceptors, pipes |
-| **Django** | Models, views, serializers, URL patterns |
-| **FastAPI** | Pydantic models, dependency injection, async endpoints |
-| **Spring Boot** | Annotations, beans, profiles, actuator |
-| **Rails** | Convention over configuration, generators, concerns |
-
----
-
-## Troubleshooting Prompt Issues
-
-| Problem | Cause | Solution |
-|---------|-------|----------|
-| Claude ignores parts of the prompt | Prompt too long, key info buried | Move critical rules to the top of CLAUDE.md |
-| Inconsistent coding style | No explicit style guide | Add formatter config + examples |
-| Wrong architecture decisions | Missing project context | Add architecture overview to CLAUDE.md |
-| Too verbose responses | No output format specified | Add "prefer concise responses" to prompt |
-| Misses security issues | Only using base prompt | Add Security Audit prompt |
-| Doesn't run tests | No test commands specified | Add build/test commands to CLAUDE.md |
-| Creates wrong file structure | No structure documented | Add project structure diagram |
-
----
+- **A check that Claude can run** changes more than any wording: a test, a build, a screenshot to compare.
+- **Ask for the evidence**: the command and its exit code, not the word "done".
+- **Plan mode** for changes across several files. For a one-sentence change it is overhead.
+- **`/clear` between tasks**, and after the second failed correction.
+- **Review in a fresh context**, with the [diff-reviewer](../../../agents/diff-reviewer.md) or `/code-review`. The session that wrote the code has already convinced itself.
 
 ## Remember
 
-```
-✦ START SIMPLE: Begin with Agent System prompt, add specialists as needed
-✦ CLAUDE.MD IS KEY: Persistent context that's always loaded — put critical info there
-✦ TEAM STANDARDS: Append your conventions to any prompt — they will be followed
-✦ MEASURE & ITERATE: Track effectiveness and update prompts based on real usage
-✦ COMMANDS FOR SPECIALISTS: Put specialist prompts in .claude/commands/ to save tokens
-✦ LAYER, DON'T REPEAT: Each CLAUDE.md level adds context, never duplicates
-✦ CUSTOMIZE BY STACK: Add language and framework-specific conventions
-✦ KEEP EVOLVING: Prompts should grow with your project — update them regularly
-```
+> **Hooks for what must hold, `CLAUDE.md` for what the code can't show, skills for procedures. Delete the rest.**

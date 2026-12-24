@@ -14,6 +14,7 @@
     "MD060": false
   },
   "ignores": [
-    "plugin-evals/**/prompt.md"
+    "plugin-evals/**/prompt.md",
+    "plugins/*/evals/**/prompt.md"
   ]
 }

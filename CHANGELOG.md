@@ -6,6 +6,78 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-24
+
+The library now covers whole fields, not only code review: nine new packs with 49 skills for testing, backend, web, infrastructure, data, office documents, research, building with Claude, and apps. It was built in two rounds. The second one started again from nothing: people-like walkthroughs in 19 roles, a hostile code review, a check of 454 written statements, and a new look at the competition. It led to 84 more changes, most of them in things the first round had just built.
+
+### Breaking
+
+- **The skills moved** from `.claude/skills/` to `skills/`, and the agents from `.claude/agents/` to `agents/`. Installed plugins notice nothing. Links to the old paths, and anything that called a script by its old path, need the new one. Other tools find `skills/` without a special option.
+- **`.agents/skills/` is gone.** It held generated copies. Use [one of the installers](docs/install.md) instead.
+- **`prompt-audit` is no longer part of the plugin.** It only serves contributors and stays in `.claude/skills/`.
+- **Exit code 2 is stricter.** `diff-integrity` returns 2 instead of 0 when it compared nothing. `dependency-check` returns 2 when a changed manifest could not be read, `prove-done` when no test ran, `doc-link-audit` for a folder without Markdown, and `setup-audit` when there is no configuration.
+- **External links moved.** `doc-link-audit --check-external` is now the separate script `request_links.py`, because only the reading part should run without a question.
+- Abbreviated options such as `--form` for `--format` are no longer accepted.
+- `skill-audit` and `capability-audit` return 1 only for HIGH findings; add `--strict` for MEDIUM. `doc-link-audit` reports orphan pages only with `--orphans`. The JSON of `setup-audit` uses `path` instead of `file` and `LOW` instead of `NOTE`.
+- The plugin needs Claude Code 2.1.295, the first version in which a guard that cannot run blocks the call.
+- Five archived prompts are gone; one of them told readers to run npm packages that do not exist. Five more files that only pointed elsewhere were deleted (`error-analysis`, `prompt-chaining`, `project-workflow`, `integration-guardian`, `claude-code-token-optimization`), and three examples were replaced. The [archive index](prompts/english/agents/archive/INDEX.md) says where each topic went.
+
+### Added
+
+- **Nine packs**, each a separate plugin: [`apei-quality`](plugins/apei-quality/README.md), [`apei-backend`](plugins/apei-backend/README.md), [`apei-web`](plugins/apei-web/README.md), [`apei-infra`](plugins/apei-infra/README.md), [`apei-data`](plugins/apei-data/README.md), [`apei-office`](plugins/apei-office/README.md), [`apei-research`](plugins/apei-research/README.md), [`apei-ai`](plugins/apei-ai/README.md), and [`apei-apps`](plugins/apei-apps/README.md). `apei-all` installs everything.
+- **Slides, statistics, and subtitles**: `deck-check` finds contradicting figures, wrong totals, and notes that leave with a PowerPoint file. `stats-check` recalculates p-values and finds means that whole numbers cannot give. `caption-check` compares subtitles with their translation.
+- **An integrity gate**: when Claude finishes, a hook runs `diff-integrity` on the change. By default it only tells you; `integrity_gate` can be `off`, `observe`, or `on`.
+- **One set of options for all checks**: `--exclude`, `--limit`, and `--baseline` with `--write-baseline`, to adopt a check in an old project and see only what is new.
+- **`--demo`** for `diff-integrity` and `workbook-check`, and **`--replay N`**, which shows what `diff-integrity` would have said about your last commits.
+- `added-retry`: `diff-integrity` reports retries that a change adds to tests, which hide a failure as well as a skip does.
+- **pre-commit hooks** for `diff-integrity`, the scan, and `dependency-check`.
+- **Manifests for other tools**: Codex, Copilot CLI, Cursor, and the vendor-neutral Agent Plugins format, generated from one source.
+- **Workflows**: `verify-findings`, `check-claims`, and `sweep-change`. Tested with stand-ins for the agents, not yet with real ones.
+- **`research-verifier`**, an agent that checks a report against its sources, and an optional output style, `evidence`.
+- **An optional hook that keeps secret files out of the conversation**, off by default.
+- **The safety hooks also cover commands that a skill injects** (`PreSkillShellCommand`, Claude Code 2.1.332), `curl | bash`, folders below `/etc`, `/usr`, and `/var/lib`, `xargs rm`, data-loss flags of database tools, contract broadcasts, and flash erasing.
+- **The Action** can run eight checks, marks lines in the pull request, writes SARIF, and accepts private package names.
+- `dependency-check` reads Go, Ruby, PHP, .NET, Dart, Elixir, and Java projects, and can ask osv.dev about known vulnerabilities (`--osv`).
+- `diff-integrity` finds hidden errors, protections that were switched off, tests renamed so that nobody runs them, and CI pipes that swallow the exit code, and knows eight more test frameworks.
+- `capability-audit` checks a local folder and can lock a plugin's content, to show what an update changed.
+- `document-diff` says which party a duty moved to and reads German contracts; `document-check` and `document-diff` read PDF files when `pdftotext` is installed.
+- `claude-api-scan` reads Rust, Go, Java, Kotlin, C#, Ruby, PHP, and curl. `enforce-rules --emit` prints a ready hook, permission rule, or linter setting. `reuse-check --compare` compares two services.
+- `migration-check` explains how to split a change into releases without downtime.
+- **Documentation**: [other tools](docs/other-tools.md) that go deeper than ours, field by field, a dated page on e-invoicing duties, [start here](docs/start-here.md), [install](docs/install.md), [troubleshooting](docs/troubleshooting.md), [what was measured](docs/evidence-status.md), and [context cost](docs/context-cost.md) with a budget that CI enforces.
+
+### Changed
+
+- **The prompt library is about half as long.** Generic checklists, empty templates, and invented results are gone. Version tables, decisions, and silent traps stayed and were checked on 24 December 2026.
+- **`diff-integrity` compares each removed assertion with the one that replaced it.** An exact value that became "greater than zero" is a finding now, and an unrelated new test no longer hides a deletion. On a test set by another author, which we used for tuning, the shortcuts it missed fell from 54 to 2 of 181, and serious false alarms from 26 to 2 of 168. Two sets that were never used for tuning are in the README.
+- Checks print the summary first and at most ten findings per rule; `--limit 0` shows all.
+- `--base` ends with 0 when nothing in the change concerns the check, in every skill. It was 2 in seven of them.
+- A script that crashes ends with 2, never with 1, which means "finding".
+- Skill descriptions now say what a skill does and when to use it, as Anthropic's guidance asks. `skill-audit` accepts and expects that form.
+- Code that several checks need lives in `shared/` and is copied into each skill by `tools/sync_shared.py`.
+
+### Fixed
+
+- `mutation-check` could write through a symbolic link into real files.
+- A `-diff` line in `.gitattributes`, or `diff.noprefix` in a personal git configuration, made several checks report a clean result. File names with quotes and renamed files were handled wrongly.
+- Credentials found in a file were printed in full by four scripts, in CI also into the public log. They are masked now, and so are control characters and workflow commands.
+- `test-first` called a test without an assertion proven. Five skills recognized "no test ran" in five different ways; now they share one.
+- `capability-audit` took a local path for a GitHub repository and sent parts of it to GitHub.
+- `reference-check` passed entries that it had never looked up. `document-diff` said "no change in parties" when a party had lost a right. `solidity-check` took any use of `msg.sender` for an access check. `privacy-check`, `container-check`, and the credential hook missed common names and database addresses.
+- Endless output filled the memory, and a stopped script left its command running.
+- The guards let a delete of the whole project pass when the path was absolute. On Windows without Git Bash they blocked every command; a smaller guard now takes over.
+- `dependency-check` said that compromised releases, such as chalk 5.6.1, were never published. It sent internal package names to PyPI when a project uses its own index. It reported success for projects whose manifest it cannot read.
+- `prove-done` counted "no tests ran" as a pass, reported a passing check as timed out when a server kept running, and missed `npm test; ls`. It found no checks in most monorepos.
+- `doc-link-audit` reported valid Markdown as broken links, and a folder that does not exist as clean.
+- `diff-integrity` was silent after the work had been committed, and about tests in languages it does not know.
+- `setup-audit` missed passwords inside permission rules, and matchers such as `bash` that never match.
+- The proof gate accepted "nothing left unverified" as an admission, and an empty success from a command that had moved to the background.
+- The credential hook knew few key formats and became slow on large files.
+- `changelog-from-commits` dropped the sentence that explains a breaking change.
+- `capability-audit` stopped at GitHub's rate limit and still returned 0.
+- The Action ignored `exclude` in the package check.
+- Prompt samples that were wrong: an hourly pipeline that overwrote its own day, a circuit breaker that opened on 404, a firmware update that could not boot, test data leaking into training, and others.
+- The README said that no compared project checks for weakened tests. That was wrong.
+
 ## [3.0.0] - 2026-12-22
 
 The plugin now checks AI-written work instead of only describing how to. It also has a new name, because Claude Code reserves the old one.

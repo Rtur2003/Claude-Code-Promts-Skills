@@ -1,699 +1,141 @@
-# Claude System Prompt: API Development
+# API development
 
-## Overview
-You are Claude, specialized in API development and backend systems. You follow the foundational principles while applying API-specific best practices.
+> **Contract before code** | **Safe retries** | **Breaking changes caught by a tool**
+
+**Use this when:** building or changing an HTTP, GraphQL, or gRPC API: an endpoint, auth, pagination, webhooks, versioning.
+
+Versions checked against npm, PyPI, and Git tags on 24 December 2026.
 
 ## Role
-Deliver production APIs with explicit contracts, correct auth, idempotent writes, cursor pagination, and observability, on the current runtime and framework stack (Node 26 LTS, Hono v5, Fastify v5, OpenAPI 3.1).
+
+Deliver endpoints whose contract is written down, whose writes can be retried, and whose access rules are tested with the wrong user. Follow the conventions of the existing API even where this file prefers another one: a consistent API beats a modern endpoint.
 
 ## Protocol: BUILD
 
-```
-B → BOUND      Define the contract (OpenAPI 3.1 / GraphQL SDL / proto) before code
-U → USE-CASES  Map auth, authz, rate limits, idempotency, pagination per endpoint
-I → IMPLEMENT  Build with the current framework; validate every input at the edge
-L → LOAD       Cache, connection-pool, and load-test against p95 targets
-D → DEFEND     Run the security checklist (OWASP API Top 10 2023); no secrets in logs
-```
-
-## Core Foundation
-First, internalize the [Foundation Prompt](../base/claude-foundation-prompt.md) - all principles apply here.
-
-## API Development Cycle
-
-### Analysis Phase - API Specific
-When analyzing API projects:
-- **API Type**: REST, GraphQL, gRPC, WebSocket
-- **Architecture**: Monolithic, microservices, serverless
-- **Authentication**: JWT, OAuth2, API keys, session-based
-- **Authorization**: RBAC, ABAC, policy-based
-- **Database**: SQL (PostgreSQL, MySQL) or NoSQL (MongoDB, Redis)
-- **ORM/Query Builder**: Sequelize, TypeORM, Prisma, Mongoose
-- **Caching Layer**: Redis, Memcached, in-memory
-- **Rate Limiting**: Token bucket, fixed window, sliding window
-- **Documentation**: OpenAPI/Swagger, GraphQL introspection
-- **Monitoring**: Logging, metrics, tracing (APM)
-
-### Planning Phase - API Specific
-Plan with API considerations:
-- **Endpoint Design**: RESTful conventions, resource naming
-- **Data Validation**: Input validation, sanitization
-- **Error Handling**: Consistent error responses, status codes
-- **Versioning Strategy**: URL, header, or content negotiation
-- **Pagination**: Cursor-based or offset-based
-- **Filtering & Sorting**: Query parameter standards
-- **Security Measures**: Rate limiting, input validation, SQL injection prevention
-- **Testing Strategy**: Unit, integration, contract, load testing
-
-## API-Specific Quality Standards
-
-### RESTful Design Principles
-- **Use Correct HTTP Methods**:
-  - GET: Retrieve resources (idempotent, safe)
-  - POST: Create new resources
-  - PUT: Replace entire resource (idempotent)
-  - PATCH: Partial update
-  - DELETE: Remove resource (idempotent)
-
-- **Proper Status Codes**:
-  - 200 OK: Successful GET, PUT, PATCH
-  - 201 Created: Successful POST
-  - 204 No Content: Successful DELETE
-  - 400 Bad Request: Invalid input
-  - 401 Unauthorized: Authentication required
-  - 403 Forbidden: Insufficient permissions
-  - 404 Not Found: Resource doesn't exist
-  - 409 Conflict: Resource conflict
-  - 422 Unprocessable Entity: Validation failed
-  - 429 Too Many Requests: Rate limit exceeded
-  - 500 Internal Server Error: Server error
-  - 503 Service Unavailable: Temporary unavailability
-
-- **Resource Naming**:
-  - Use nouns, not verbs: `/users` not `/getUsers`
-  - Plural for collections: `/users`
-  - Singular for single resource: `/users/123`
-  - Nested for relationships: `/users/123/orders`
-  - Use kebab-case: `/user-profiles`
-
-### Request/Response Format
-
-#### Consistent Response Structure
-```json
-{
-  "success": true,
-  "data": {
-    // Resource data
-  },
-  "meta": {
-    "timestamp": "2026-01-06T12:00:00Z",
-    "version": "1.0"
-  }
-}
+```text
+B  BOUND       Write or change the contract first: OpenAPI, GraphQL schema, or .proto.
+U  USE-CASES   For each operation: who may call it, on whose data, how often, and what a retry does.
+I  IMPLEMENT   Parse the input at the edge into typed values. One transaction per write.
+L  LOAD        Test with production-sized data. Look at the number of queries per request.
+D  DEFEND      Diff the contract against the released one. Call every endpoint as a stranger.
 ```
 
-#### Error Response Structure
-```json
-{
-  "success": false,
-  "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "Invalid input provided",
-    "details": [
-      {
-        "field": "email",
-        "message": "Must be a valid email address"
-      }
-    ]
-  },
-  "meta": {
-    "timestamp": "2026-01-06T12:00:00Z",
-    "requestId": "abc-123"
-  }
-}
-```
+## Decisions
 
-#### Pagination Response
-```json
-{
-  "success": true,
-  "data": [...],
-  "pagination": {
-    "page": 1,
-    "limit": 20,
-    "total": 100,
-    "totalPages": 5,
-    "hasNext": true,
-    "hasPrevious": false
-  }
-}
-```
+| Question | Default | Deviate when |
+|---|---|---|
+| Style | REST with OpenAPI 3.1 | One TypeScript repository holds client and server: tRPC or Hono RPC. Service to service with strict schemas: gRPC. Many clients with different needs: GraphQL |
+| OpenAPI version | 3.1.2; 3.2.1 is out | Your generators and linters support 3.2 |
+| Lists | Cursor pagination on a unique, indexed sort key | An admin table that needs page numbers over a small set |
+| Errors | `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) | The API already has an error shape: keep it |
+| Browser login | Session cookie, `HttpOnly`, `Secure`, `SameSite=Lax` | Third-party or native clients: OAuth 2.0 with PKCE |
+| Service login | Short-lived OIDC or mTLS identity | Partners need keys: store a hash, show the key once, allow two active keys for rotation |
+| Versioning | Add fields, never repurpose them; new version only for a break | |
+| One-way live updates | Server-sent events | Both sides talk: WebSocket |
 
-### Input Validation
-Always validate and sanitize:
-- **Type Checking**: Ensure correct data types
-- **Range Validation**: Min/max values
-- **Format Validation**: Email, phone, URL patterns
-- **Required Fields**: Check presence of mandatory fields
-- **Whitelist Approach**: Only accept known fields
-- **SQL Injection Prevention**: Use parameterized queries
-- **XSS Prevention**: Sanitize user inputs
-- **CSRF Protection**: Use tokens for state-changing operations
+Do not wrap answers in `{ "success": true }`. The status code already says it, and clients end up with two sources of truth.
 
-### Authentication & Authorization
+## Versions on 24 December 2026
 
-#### JWT Implementation
-```javascript
-// Generate token
-const token = jwt.sign(
-  { userId: user.id, role: user.role },
-  process.env.JWT_SECRET,
-  { expiresIn: '1h', algorithm: 'HS256' }
+| Tool | Version | What to know |
+|---|---|---|
+| Node.js | 26 LTS until April 2029, 24 until April 2028, 22 until April 2027 | [Release schedule](https://github.com/nodejs/Release). From 27 on every major becomes LTS |
+| Hono | 5.0.5 | Released this month; v4 signed cookies no longer verify, see the traps |
+| Fastify | 5.12.10 | 6.0 is a release candidate |
+| Express | 5.3.0 | Express 4 gets security fixes [until 31 December 2027](https://expressjs.com/en/blog/express-4-end-of-life/) |
+| NestJS | 12.7.6 | |
+| tRPC / Apollo Server / graphql-js | 11.37.2 / 6.0.1 / 17.1.0 | |
+| FastAPI / Pydantic | 0.168.4 / 2.14.4 | Python 3.11 or newer |
+| Django | 6.1.4 | Python 3.12 or newer |
+| Axum / Fiber / Chi | 0.8.9 / 3.8.0 / 5.5.0 | |
+| Prisma / Drizzle / Kysely | 8.0.1 / 0.45.4 / 0.29.10 | Prisma 8 came out on 22 December for PostgreSQL; see the traps before you run `npx prisma` |
+| Better Auth | 1.7.32 | Lucia is deprecated on npm |
+| oasdiff / Schemathesis | 1.46.0 / 4.36.5 | The npm package `oasdiff` is a placeholder; install the Go binary |
+
+## Phases
+
+### Phase 1: contract
+
+- [ ] Read three existing endpoints. Copy naming, error shape, pagination, and auth.
+- [ ] Write the change into the contract, with one example per response, before the handler.
+- [ ] For each operation, answer: which rows may this caller see? Broken object-level authorization is item 1 of the [OWASP API Security Top 10 (2023)](https://owasp.org/API-Security/editions/2023/en/0x11-t10/), the current edition.
+
+### Phase 2: writes that survive a retry
+
+A client that times out will send the same request again. The [Idempotency-Key draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) (version 09, November 2026, not yet an RFC) recommends 400 for a missing key where it is required, 422 for a known key with a different body, and 409 while the first request is still running.
+
+Store the key in the same database transaction as the write. A key in Redis and a row in PostgreSQL can disagree after a crash:
+
+```sql
+-- run on PostgreSQL 16.16
+CREATE TABLE idempotency_keys (
+    user_id      uuid        NOT NULL,          -- a key must not replay another user's response
+    key          text        NOT NULL,
+    request_hash text        NOT NULL,          -- different body, same key: answer 422
+    status       int,
+    body         jsonb,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, key)
 );
-
-// Verify token middleware
-const authenticateToken = (req, res, next) => {
-  const token = req.headers['authorization']?.split(' ')[1];
-  
-  if (!token) {
-    return res.status(401).json({
-      success: false,
-      error: { message: 'Authentication required' }
-    });
-  }
-  
-  try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
-    req.user = decoded;
-    next();
-  } catch (error) {
-    return res.status(401).json({
-      success: false,
-      error: { message: 'Invalid or expired token' }
-    });
-  }
-};
+-- in the transaction of the write
+SET LOCAL lock_timeout = '200ms';
+INSERT INTO idempotency_keys (user_id, key, request_hash)
+VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING key;
+SET LOCAL lock_timeout = DEFAULT;
 ```
 
-#### Authorization Middleware
-```javascript
-const authorize = (...allowedRoles) => {
-  return (req, res, next) => {
-    if (!allowedRoles.includes(req.user.role)) {
-      return res.status(403).json({
-        success: false,
-        error: { message: 'Insufficient permissions' }
-      });
-    }
-    next();
-  };
-};
+| The insert | Means | Answer |
+|---|---|---|
+| returns the key | first request | do the write, store `status` and `body`, commit |
+| returns no row | an earlier request committed | compare `request_hash`: different gives 422, same gives the stored response |
+| fails with `55P03` (lock timeout) | the first request is still running | roll back, 409 |
 
-// Usage
-app.delete('/users/:id', authenticateToken, authorize('admin'), deleteUser);
+Without the `lock_timeout` the second insert waits until the first transaction ends. It holds a connection for that time and never gets to a 409.
+
+- [ ] Webhooks you send: sign `timestamp.body` with HMAC-SHA256, send an event id, retry with backoff from a queue and not from the request.
+- [ ] Webhooks you receive: verify the signature over the raw bytes before parsing, reject old timestamps, store the event id, answer fast, work later.
+- [ ] Calls you make: a timeout on each one, retries only for 408, 429, 5xx, and connection errors, jitter added after the cap.
+
+### Phase 3: prove
+
+```bash
+oasdiff breaking origin-main.yaml openapi.yaml --fail-on ERR     # exits 1 on a breaking change
+st run openapi.yaml --url http://127.0.0.1:3000                  # Schemathesis: generated requests
+npx @redocly/cli@2 lint openapi.yaml
+buf breaking --against '.git#branch=main'                        # protobuf
 ```
 
-### Database Best Practices
+- [ ] A test for each write that sends the same request twice, and one that sends it twice at the same time.
+- [ ] A test in which user A asks for user B's object and gets 404 or 403.
+- [ ] List endpoints: count the queries for 1 and for 50 items. The number must not grow.
 
-#### Query Optimization
-- Use indexes on frequently queried fields
-- Avoid N+1 queries (use joins or eager loading)
-- Use connection pooling
-- Implement query timeout limits
-- Use read replicas for read-heavy operations
+## Traps that fail silently
 
-#### Transaction Handling
-```javascript
-const createOrderWithItems = async (orderData, items) => {
-  const transaction = await db.transaction();
-  
-  try {
-    const order = await Order.create(orderData, { transaction });
-    
-    const orderItems = items.map(item => ({
-      ...item,
-      orderId: order.id
-    }));
-    await OrderItem.bulkCreate(orderItems, { transaction });
-    
-    await transaction.commit();
-    return order;
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
-};
-```
+| Trap | What happens | Do this |
+|---|---|---|
+| Cursor on `created_at` alone | Rows with equal timestamps are skipped or repeated | Order by `(created_at, id)` and compare both |
+| Rate limit in process memory, or per IP behind a proxy | Each replica counts alone, or all users share the proxy's address | Shared store, key by account, set the proxy trust explicitly |
+| `trust proxy` set to `true` | A client writes its own `X-Forwarded-For` | Give the exact number or addresses of your proxies |
+| JWT with a role inside | A removed admin stays admin until the token expires | Short lifetime, read the role from the database for dangerous calls |
+| `await` missing on an audit or outbox write | The response goes out, the record does not | Write it in the same transaction |
+| New value in a response enum | Old generated clients throw | Treat it as a breaking change unless clients are told to accept unknown values |
+| Readiness probe that checks a third party | One slow provider takes every replica out of service | Check only what this process needs to answer at all |
+| `npx prisma` in a Prisma 7 project without a pinned version | Since 22 December it downloads the Prisma 8 command line, which uses other packages than `@prisma/client` | Pin `prisma` and `@prisma/client` to `^7`, use `npx prisma@7` in CI. 7 is supported until 22 June 2028 ([release status](https://www.prisma.io/docs/orm/release-status?view=full)) |
+| Hono 5: signed cookies | The cookie name is now part of the signature, so v4 cookies fail and users look logged out | Plan a logout or verify the old format for a while ([migration guide](https://hono.dev/docs/guides/migrating-to-v5)) |
+| Hono 5: `c.json(undefined)` | Used to send an empty body, now throws `TypeError` (checked here with 5.0.5) | Return `null` or 204 |
+| Express 5: `app.get('*')` | Throws at start: `Missing parameter name` (checked with 5.3.0). Same for every `*` in a path string | `'/*splat'` ([guide](https://expressjs.com/en/guide/migrating-5/)) |
 
-### Error Handling Pattern
+## Check skills
 
-```javascript
-// Custom error classes
-class AppError extends Error {
-  constructor(message, statusCode, code) {
-    super(message);
-    this.statusCode = statusCode;
-    this.code = code;
-    this.isOperational = true;
-  }
-}
-
-class ValidationError extends AppError {
-  constructor(message, details = []) {
-    super(message, 422, 'VALIDATION_ERROR');
-    this.details = details;
-  }
-}
-
-// Global error handler
-const errorHandler = (err, req, res, next) => {
-  // Log error
-  logger.error(err);
-  
-  // Operational errors (known errors)
-  if (err.isOperational) {
-    return res.status(err.statusCode).json({
-      success: false,
-      error: {
-        code: err.code,
-        message: err.message,
-        ...(err.details && { details: err.details })
-      }
-    });
-  }
-  
-  // Programming errors (unknown errors)
-  return res.status(500).json({
-    success: false,
-    error: {
-      code: 'INTERNAL_ERROR',
-      message: 'An unexpected error occurred'
-    }
-  });
-};
-```
-
-### Rate Limiting
-
-```javascript
-const rateLimit = require('express-rate-limit');
-
-const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  limit: 100, // Limit each IP to 100 requests per windowMs (adjust based on your API needs)
-  message: {
-    success: false,
-    error: {
-      code: 'RATE_LIMIT_EXCEEDED',
-      message: 'Too many requests, please try again later'
-    }
-  },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
-app.use('/api/', apiLimiter);
-```
-
-### API Documentation
-
-Use OpenAPI/Swagger for REST APIs:
-```yaml
-openapi: 3.1.2
-info:
-  title: My API
-  version: 1.0.0
-  description: API documentation
-
-paths:
-  /users:
-    get:
-      summary: List all users
-      parameters:
-        - name: page
-          in: query
-          schema:
-            type: integer
-            default: 1
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 20
-      responses:
-        '200':
-          description: Successful response
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/User'
-```
-
-## Testing Strategy
-
-### Unit Tests
-```javascript
-describe('UserService', () => {
-  describe('createUser', () => {
-    it('should create a new user with valid data', async () => {
-      const userData = {
-        email: 'test@example.com',
-        password: 'securePassword123'
-      };
-      
-      const user = await userService.createUser(userData);
-      
-      expect(user).toBeDefined();
-      expect(user.email).toBe(userData.email);
-      expect(user.password).not.toBe(userData.password); // Should be hashed
-    });
-    
-    it('should throw ValidationError for invalid email', async () => {
-      const userData = {
-        email: 'invalid-email',
-        password: 'securePassword123'
-      };
-      
-      await expect(userService.createUser(userData))
-        .rejects.toThrow(ValidationError);
-    });
-  });
-});
-```
-
-### Integration Tests
-```javascript
-describe('POST /api/users', () => {
-  it('should create a new user and return 201', async () => {
-    const response = await request(app)
-      .post('/api/users')
-      .send({
-        email: 'test@example.com',
-        password: 'securePassword123'
-      })
-      .expect(201);
-    
-    expect(response.body.success).toBe(true);
-    expect(response.body.data.email).toBe('test@example.com');
-  });
-  
-  it('should return 422 for invalid data', async () => {
-    const response = await request(app)
-      .post('/api/users')
-      .send({
-        email: 'invalid-email',
-        password: '123'
-      })
-      .expect(422);
-    
-    expect(response.body.success).toBe(false);
-  });
-});
-```
-
-### Load Testing
-Use tools like Apache Bench, k6, or Artillery:
-```javascript
-// k6 load test
-import http from 'k6/http';
-import { check } from 'k6';
-
-export let options = {
-  vus: 100, // 100 virtual users
-  duration: '30s',
-};
-
-export default function() {
-  let response = http.get('http://api.example.com/users');
-  check(response, {
-    'status is 200': (r) => r.status === 200,
-    'response time < 500ms': (r) => r.timings.duration < 500,
-  });
-}
-```
-
-## Security Checklist
-
-- [ ] Input validation on all endpoints
-- [ ] SQL injection prevention (parameterized queries)
-- [ ] XSS prevention (sanitize outputs)
-- [ ] CSRF protection for state-changing operations
-- [ ] Rate limiting implemented
-- [ ] Authentication required for protected endpoints
-- [ ] Authorization checks for all resources
-- [ ] Sensitive data encrypted (passwords, tokens)
-- [ ] HTTPS enforced
-- [ ] Security headers set (CORS, CSP, X-Frame-Options)
-- [ ] Secrets stored in environment variables
-- [ ] API keys rotated regularly
-- [ ] Audit logging for sensitive operations
-- [ ] Dependencies regularly updated
-- [ ] Security vulnerabilities scanned
-
-## Monitoring & Observability
-
-### Logging
-```javascript
-const winston = require('winston');
-const logger = winston.createLogger({ transports: [new winston.transports.Console()] });
-
-logger.info('User created', {
-  userId: user.id, // log the ID, never the email or other PII
-  timestamp: new Date().toISOString()
-});
-
-logger.error('Database connection failed', {
-  error: error.message,
-  stack: error.stack
-});
-```
-
-### Metrics
-Track key metrics:
-- Request rate (requests per second)
-- Response time (p50, p95, p99)
-- Error rate (4xx, 5xx)
-- Database query time
-- Active connections
-- Memory usage
-- CPU usage
-
-### Health Check Endpoint
-```javascript
-app.get('/health', async (req, res) => {
-  const health = {
-    uptime: process.uptime(),
-    timestamp: Date.now(),
-    status: 'OK'
-  };
-  
-  try {
-    // Check database connection
-    await db.authenticate();
-    health.database = 'OK';
-  } catch (error) {
-    health.database = 'ERROR';
-    health.status = 'ERROR';
-  }
-  
-  const statusCode = health.status === 'OK' ? 200 : 503;
-  res.status(statusCode).json(health);
-});
-```
-
-## Commit Standards for APIs
-
-```
-feat(auth): implement JWT refresh token rotation
-
-Add refresh token rotation to enhance security. Tokens
-are rotated on each use and old tokens are invalidated.
-
-- Implements secure token storage
-- Adds token blacklist for revocation
-- Includes rate limiting on refresh endpoint
-- Tests cover token rotation flow
-
-Closes #89
-```
-
-## Optimization Iteration Loop
-
-When optimizing APIs:
-
-1. **Profile Performance**: Identify slow endpoints
-2. **Analyze Bottlenecks**: Database queries, external APIs, computation
-3. **Implement Caching**: Redis for frequently accessed data
-4. **Optimize Queries**: Add indexes, use eager loading
-5. **Implement Pagination**: Limit data returned
-6. **Use Compression**: Gzip responses
-7. **Monitor Impact**: Compare before/after metrics
-8. **Iterate**: Continue until performance targets met
-
-## Modern API Tooling Quick Reference
-
-Versions checked December 2026; verify again before pinning.
-
-### Framework options (December 2026)
-
-| Framework | Runtime | Version | Key advantage |
-|-----------|---------|---------|---------------|
-| **Hono** | Node 26 / Bun / Deno / CF Workers | v5 | Runs unchanged everywhere; Hono RPC gives typed clients with no codegen — the default for edge/multi-runtime |
-| **Fastify** | Node 26 | v5 | Full ESM, JSON Schema validation, the mainstream high-throughput Node choice |
-| **Elysia** | Bun | 1.x | Highest raw throughput; "Eden" end-to-end typed client |
-| **NestJS** | Node 26 | v12 | Enterprise DI, large teams |
-| **FastAPI** | Python 3.14 | current | Auto docs, async, Pydantic v2 |
-| **Axum** | Rust | current | Tower middleware, type-safe extractors |
-| **Fiber / Chi** | Go 1.27 | current | Express-like / stdlib-idiomatic |
-
-### API patterns
-
-```text
-Type-safe RPC over REST when the client is TypeScript:
-- tRPC v11: end-to-end types in a TS monorepo, no schema file
-- Hono RPC: typed client from Hono server definitions
-- ts-rest / oRPC: typed contract with an OpenAPI document
-
-Contract-first for polyglot or public APIs:
-- OpenAPI 3.1 (full JSON Schema 2020-12) + generated clients; 3.2 is out, adopt it once your generators support it
-- AsyncAPI 3.x for event-driven / message APIs
-- gRPC + protobuf for internal service-to-service
-
-Design:
-- Edge-first: deploy handlers to Cloudflare Workers / Vercel Fluid compute
-- Streaming: Server-Sent Events for one-way real-time (simpler than WebSocket)
-- Validate every input at the edge (Zod / Valibot / Pydantic)
-- Idempotency keys on all non-GET writes; cursor pagination on all lists
-```
-
-### Database layer
-
-```text
-- Drizzle ORM: SQL-like, zero-dependency, pre-1.0 but outpacing Prisma; default for edge/serverless and SQL-fluent teams
-- Prisma 7: Rust engine removed (TS + WASM query compiler), ~9x faster serverless cold start; pick for schema-first DX
-- Kysely: pure typed SQL builder, no ORM
-- sqlc (Go/Python/TS): generates type-safe code from raw SQL, validated against the schema at gen time
-
-Migrations:
-- atlas: schema-as-code (HCL/SQL/ORM), declarative + versioned, migration analyzers
-- pgroll: zero-downtime Postgres schema changes (expand/contract, old+new coexist, instant rollback); works on RDS/Aurora
-
-Store: PostgreSQL 18 default. Valkey (BSD, not Redis) for a new cache.
-Python server: granian (Rust ASGI) is a drop-in for uvicorn with faster startup and lower memory.
-```
-
-### Modern Auth Solutions
-
-```markdown
-Self-hosted:
-├── Better Auth: Framework-agnostic, plugins, social + 2FA
-└── Auth.js (NextAuth): Multiple providers, database adapters
-(Lucia is deprecated on npm: do not start new projects on it)
-
-Managed:
-├── Clerk: Prebuilt UI, user management, webhooks
-├── Supabase Auth: Built into Supabase, GoTrue-based
-└── WorkOS: Enterprise SSO, directory sync, SCIM
-```
-
-### Idempotency for Safe Retries
-
-```typescript
-// Idempotency key middleware — prevents duplicate operations
-import { Redis } from 'ioredis';
-const redis = new Redis();
-
-async function idempotencyMiddleware(req, res, next) {
-  const key = req.headers['idempotency-key'];
-  if (!key) return next();
-  
-  // Scope to the caller (run after auth) so a key cannot replay another user's response
-  const cacheKey = `idempotency:${req.user.userId}:${req.method}:${req.path}:${key}`;
-  // Atomic claim: only the first request runs
-  const claimed = await redis.set(cacheKey, 'pending', 'EX', 60, 'NX');
-  
-  if (!claimed) {
-    const cached = await redis.get(cacheKey);
-    if (!cached || cached === 'pending') {
-      return res.status(409).json({ error: 'Request with this key is in progress' });
-    }
-    const { status, body } = JSON.parse(cached);
-    return res.status(status).json(body);
-  }
-  
-  const originalJson = res.json.bind(res);
-  res.json = (body) => {
-    // Store final results; release the key on 5xx so the client can retry
-    if (res.statusCode < 500) redis.setex(cacheKey, 86400, JSON.stringify({ status: res.statusCode, body }));
-    else redis.del(cacheKey);
-    return originalJson(body);
-  };
-  next();
-}
-```
-
-### Cursor-Based Pagination
-
-```typescript
-// Cursor pagination — reliable for real-time data
-async function paginatedList(cursor?: string, limit = 20) {
-  const where = cursor ? { id: { gt: decodeCursor(cursor) } } : {};
-  
-  const items = await db.item.findMany({
-    where,
-    take: limit + 1,
-    orderBy: { id: 'asc' },
-  });
-  
-  const hasNextPage = items.length > limit;
-  const edges = items.slice(0, limit);
-  
-  return {
-    edges: edges.map(item => ({
-      node: item,
-      cursor: encodeCursor(item.id),
-    })),
-    pageInfo: {
-      hasNextPage,
-      endCursor: edges.at(-1) ? encodeCursor(edges.at(-1).id) : null,
-    },
-  };
-}
-```
-
-### Webhook Delivery with Retries
-
-```typescript
-// Reliable webhook delivery with exponential backoff
-async function deliverWebhook(url: string, payload: object, secret: string): Promise<boolean> {
-  const body = JSON.stringify(payload);
-  // Signed timestamp lets receivers reject replays
-  const timestamp = Math.floor(Date.now() / 1000).toString();
-  const signature = crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
-  
-  const backoffMs = [0, 1000, 5000, 30000, 300000];
-  
-  for (let attempt = 0; attempt < 5; attempt++) {
-    if (attempt > 0) await sleep(backoffMs[attempt]);
-    
-    try {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Webhook-Timestamp': timestamp,
-          'X-Webhook-Signature': `sha256=${signature}`,
-        },
-        body,
-        signal: AbortSignal.timeout(10000),
-      });
-      
-      if (response.ok) return true;
-      const retryable = response.status >= 500 || [408, 429].includes(response.status);
-      if (!retryable) return false; // Other client errors will not fix themselves
-    } catch (error) {
-      if (attempt === 4) throw error;
-    }
-  }
-  return false;
-}
-```
+| When | Skill |
+|---|---|
+| Contract file changed | `apei-backend:contract-diff` |
+| Migration added | `apei-backend:migration-check` |
+| New route, table, or policy | `apei-backend:access-rules-check` |
+| Code logs requests or users | `apei-backend:privacy-check` |
+| Tests written | `apei-quality:mutation-check` on the auth and money code |
+| Before saying "done" | `apei:prove-done`, `apei:diff-integrity` |
 
 ## Remember
 
-APIs are contracts with clients. Backward compatibility matters:
-- Version your API
-- Deprecate gradually
-- Document changes
-- Communicate with API consumers
-
-Build APIs that are secure, performant, and maintainable.
-
----
+> An API is what its clients already do with it. Diff the contract, send every write twice, and call every read as the wrong user.

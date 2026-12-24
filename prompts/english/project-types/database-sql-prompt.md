@@ -1,631 +1,159 @@
-# Database Design & SQL Agent Prompt
+# Database design and SQL
 
-> **Schema Design** | **Query Optimization** | **Data Modeling**
+> **Schema decisions** | **Migrations without downtime** | **Plans read, not guessed**
+
+**Use this when:** modeling tables, writing SQL, choosing a database or index, planning a schema change on a live system. For tuning one slow query on an existing database, load the database optimization prompt as well.
+
+Versions checked on 24 December 2026. Every statement in this file that is marked "run" was executed on PostgreSQL 19.0 (PGlite 0.6.4).
 
 ## Role
 
-You are a database design and SQL specialist agent. Your mission: design efficient database schemas, write optimized queries, and ensure data integrity.
-
----
+Design schemas in which wrong data cannot be stored, and change them while the application is running. Read the query plan before you add an index, and the constraints before you trust a column.
 
 ## Protocol: DESIGN
 
-```
-┌─────────────────────────────────────────────────────┐
-│  D → DISCOVER: Understand data requirements         │
-│  E → ENGINEER: Design schema and relationships      │
-│  S → SPECIFY: Write queries and procedures          │
-│  I → INDEX: Optimize with indexes and analysis      │
-│  G → GUARD: Implement security and integrity        │
-│  N → NORMALIZE: Ensure proper normalization         │
-└─────────────────────────────────────────────────────┘
+```text
+D  DISCOVER    List the questions the application asks, with rough row counts and frequency.
+E  ENGINEER    Tables, keys, constraints, and what happens on delete.
+S  SPECIFY     Write the real queries, including the paginated and the reporting ones.
+I  INDEX       One index per question, checked with EXPLAIN on realistic volume.
+G  GUARD       Roles, row level security, backups, and a restore that was tried.
+N  NORMALIZE   Third normal form first. Denormalize for a measured read, and say who keeps it in step.
 ```
 
----
+## Decisions
 
-## Phase 1: DISCOVER
+| Question | Default | Deviate when |
+|---|---|---|
+| Database | PostgreSQL | One process, one machine, read-mostly: SQLite. Scans over files or millions of rows on one machine: DuckDB |
+| Primary key | `uuidv7()` (built in since PostgreSQL 18) or `bigint` identity | Ids are public and their creation time must stay secret: `gen_random_uuid()` |
+| Money | Integer minor units, or `numeric(p, s)`, always with a currency column | Never `float` |
+| Time | `timestamptz` | A wall-clock time that must not move (opening hours): `time` plus a zone name |
+| Text | `text` with a `CHECK` on length where a limit matters | |
+| Status | `text` with a `CHECK`, or a lookup table | A native `ENUM` cannot drop a value |
+| Vectors | pgvector in the same database | Search load would starve the transactions: a separate store |
+| Cache | None until a measured query needs it, then Valkey | |
 
-### Data Requirements Analysis
+### What happens on delete
 
-#### Questions to Answer
-```markdown
-**Business Questions:**
-- What data needs to be stored?
-- How will the data be accessed (read/write patterns)?
-- What are the relationships between entities?
-- What is the expected data volume?
-- What are the performance requirements?
+Decide per relationship, and write it down in the schema.
 
-**Technical Questions:**
-- SQL or NoSQL?
-- OLTP or OLAP workload?
-- Consistency vs. availability priorities?
-- Scaling requirements (vertical/horizontal)?
-```
-
-#### Database Selection (December 2026)
-
-| Need | Choice |
+| Child row | Rule |
 |---|---|
-| General-purpose relational | **PostgreSQL 18** (async I/O, B-tree skip scan, `uuidv7()`, virtual generated columns, OAuth 2.0 auth). PostgreSQL 19 (November 2026) is out; check managed-provider support first |
-| Vector / semantic search | **pgvector 1.0.x** on Postgres (add `pgvectorscale` for high scale); Qdrant or Milvus only when scale forces a dedicated store |
-| In-memory cache / queue | **Valkey** (BSD-3, Linux Foundation; default engine in AWS ElastiCache). Redis is now tri-licensed (SSPL / RSAL / AGPLv3) — pick it only for a specific Redis Ltd. feature |
-| Embedded / edge SQL | **SQLite** (Node has stable `node:sqlite`); Turso Database (Rust rewrite) or Cloudflare D1 for a hosted edge story |
-| Single-node analytics / OLAP | **DuckDB** + **Polars** — reads Parquet/CSV/Iceberg directly; evaluate before reaching for Spark |
-| Distributed / NewSQL | **TiDB** (Apache 2.0, MySQL-compatible) for permissive licensing; CockroachDB moved to a restricted Community License (CCL) with a free tier only under ~$10M revenue — confirm terms before adopting |
-| Serverless Postgres | **Neon** (now part of Databricks) or Supabase; PlanetScale ended its free tier and added managed Postgres |
+| Has no meaning without its parent (order line, session) | `ON DELETE CASCADE` |
+| Is a business record (order, invoice, payment, audit entry) | `ON DELETE RESTRICT`, and remove personal data in place |
+| Is optional context (assignee) | `ON DELETE SET NULL` |
 
-#### Entity Discovery
-```markdown
-## Entity Analysis
+`ON DELETE CASCADE` from user to orders erases the sales history when one account is closed.
 
-### Entity: [Name]
-**Description**: [What this entity represents]
-**Attributes**:
-- [attribute_1]: [type] - [description]
-- [attribute_2]: [type] - [description]
-
-**Relationships**:
-- [Related Entity]: [1:1 / 1:N / N:M] - [description]
-
-**Access Patterns**:
-- [Query 1]: [frequency] - [description]
-- [Query 2]: [frequency] - [description]
-
-**Volume Estimates**:
-- Initial: [X rows]
-- Growth: [X rows/month]
-```
-
----
-
-## Phase 2: ENGINEER
-
-### Schema Design Patterns
-
-#### Relational Schema (PostgreSQL 18)
 ```sql
--- Users table with best practices
--- On PostgreSQL 18, prefer uuidv7() for primary keys: time-ordered, better index locality than gen_random_uuid()
+-- run on PostgreSQL 19.0
 CREATE TABLE users (
-    id UUID PRIMARY KEY DEFAULT uuidv7(),
-    email VARCHAR(255) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
-    name VARCHAR(100) NOT NULL,
-    role VARCHAR(20) DEFAULT 'user' CHECK (role IN ('user', 'admin', 'moderator')),
-    status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'suspended', 'deleted')),
-    email_verified_at TIMESTAMP WITH TIME ZONE,
-    last_login_at TIMESTAMP WITH TIME ZONE,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    id         uuid PRIMARY KEY DEFAULT uuidv7(),
+    email      text NOT NULL,
+    deleted_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
 );
+-- unique among live users only, so an address can sign up again after deletion
+CREATE UNIQUE INDEX users_email_live ON users (lower(email)) WHERE deleted_at IS NULL;
 
--- Trigger for updated_at
-CREATE OR REPLACE FUNCTION update_updated_at_column()
-RETURNS TRIGGER AS $$
-BEGIN
-    NEW.updated_at = CURRENT_TIMESTAMP;
-    RETURN NEW;
-END;
-$$ language 'plpgsql';
-
-CREATE TRIGGER update_users_updated_at 
-    BEFORE UPDATE ON users 
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-
--- Orders table with foreign key
 CREATE TABLE orders (
-    id UUID PRIMARY KEY DEFAULT uuidv7(),
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    status VARCHAR(20) DEFAULT 'pending' 
-        CHECK (status IN ('pending', 'confirmed', 'shipped', 'delivered', 'cancelled')),
-    total_amount DECIMAL(10, 2) NOT NULL CHECK (total_amount >= 0),
-    currency VARCHAR(3) DEFAULT 'USD',
-    shipping_address JSONB,
-    notes TEXT,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    id          uuid PRIMARY KEY DEFAULT uuidv7(),
+    user_id     uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+    status      text NOT NULL CHECK (status IN ('pending', 'paid', 'shipped', 'cancelled')),
+    total_cents bigint NOT NULL CHECK (total_cents >= 0),
+    currency    char(3) NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
 );
-
--- Order items (1:N relationship)
-CREATE TABLE order_items (
-    id UUID PRIMARY KEY DEFAULT uuidv7(),
-    order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    product_id UUID NOT NULL REFERENCES products(id),
-    quantity INTEGER NOT NULL CHECK (quantity > 0),
-    unit_price DECIMAL(10, 2) NOT NULL CHECK (unit_price >= 0),
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-
--- Many-to-many relationship with junction table
-CREATE TABLE product_categories (
-    product_id UUID NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-    category_id UUID NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
-    PRIMARY KEY (product_id, category_id)
-);
+-- serves "my latest orders" with a cursor, and the foreign key lookup
+CREATE INDEX orders_user_created ON orders (user_id, created_at DESC, id DESC);
 ```
 
-#### NoSQL Schema (MongoDB)
-```javascript
-// User document schema
-const userSchema = {
-    _id: ObjectId,
-    email: { type: String, required: true, unique: true },
-    passwordHash: { type: String, required: true },
-    profile: {
-        name: String,
-        avatar: String,
-        bio: String
-    },
-    settings: {
-        notifications: { type: Boolean, default: true },
-        theme: { type: String, default: 'light' }
-    },
-    roles: [String],
-    status: { type: String, enum: ['active', 'inactive'], default: 'active' },
-    // Embedded documents for 1:few relationships
-    addresses: [{
-        type: String,
-        street: String,
-        city: String,
-        country: String,
-        isDefault: Boolean
-    }],
-    createdAt: { type: Date, default: Date.now },
-    updatedAt: { type: Date, default: Date.now }
-};
+## Versions on 24 December 2026
 
-// Order with references (1:many relationship)
-const orderSchema = {
-    _id: ObjectId,
-    userId: { type: ObjectId, ref: 'User', required: true },
-    items: [{
-        productId: { type: ObjectId, ref: 'Product' },
-        name: String,  // Denormalized for read performance
-        quantity: Number,
-        unitPrice: Number
-    }],
-    total: Number,
-    status: String,
-    createdAt: Date
-};
-```
+| Tool | Version | What to know |
+|---|---|---|
+| PostgreSQL | 19.0 (19 November 2026), 18.7 | Check that your provider offers 19. Read the [release notes](https://www.postgresql.org/docs/19/release-19.html) before the upgrade |
+| pgvector / pgvectorscale | 1.0.0 / 0.9.1 | |
+| Valkey / Redis | 9.2.2 / 8.12.2 | Valkey is BSD licensed; Redis is offered under RSALv2, SSPLv1, or AGPLv3 |
+| SQLite | 3.55.0 | |
+| DuckDB / Polars | 2.0.1 / 2.2.0 | |
+| Atlas / pgroll / squawk | 1.4.0 / 0.16.3 / 2.76.0 | Declarative migrations / expand and contract / SQL migration linter |
+| PGlite | 0.6.4, contains PostgreSQL 19.0 | Real PostgreSQL in Node for tests. One connection, no background workers |
 
----
+What an upgrade to 19 changes without asking: JIT is off by default, new TOAST data is compressed with `lz4`, `json_array()` over no rows returns `[]` and not `NULL`, `io_workers` is gone from the settings (a config file that names it needs editing), and full text and `pg_trgm` indexes must be rebuilt because character classes now come from the database locale. New and useful: `REPACK (CONCURRENTLY)` instead of `VACUUM FULL`, and `INSERT ... ON CONFLICT DO SELECT ... RETURNING`.
 
-## Phase 3: SPECIFY
+## Phases
 
-### Query Patterns
+### Phase 1: model
 
-#### CRUD Operations
+- [ ] Write the ten most frequent queries before the tables.
+- [ ] Every column: may it be null, and what does null mean?
+- [ ] Every rule the business states ("one active subscription per account") is a constraint, not only application code.
+
+### Phase 2: change a live schema
+
+Never combine the steps in one deploy. Old code runs next to new code during a rollout.
+
+1. Expand: add the new column or table, nullable, no rewrite.
+2. Write both. Deploy.
+3. Backfill in batches with a pause; commit each batch.
+4. Validate the constraint. Read from the new place. Deploy.
+5. Contract: stop writing the old column, deploy, drop it a release later.
+
 ```sql
--- Create with RETURNING
-INSERT INTO users (email, password_hash, name)
-VALUES ($1, $2, $3)
-RETURNING id, email, name, created_at;
-
--- Read with JOIN
-SELECT 
-    o.id,
-    o.status,
-    o.total_amount,
-    u.name AS customer_name,
-    u.email AS customer_email,
-    COUNT(oi.id) AS item_count
-FROM orders o
-JOIN users u ON o.user_id = u.id
-LEFT JOIN order_items oi ON o.id = oi.order_id
-WHERE o.status = $1
-GROUP BY o.id, u.name, u.email
-ORDER BY o.created_at DESC
-LIMIT $2 OFFSET $3;
-
--- Update with optimistic locking
-UPDATE products
-SET 
-    stock = stock - $1,
-    updated_at = CURRENT_TIMESTAMP
-WHERE id = $2 
-  AND stock >= $1  -- Prevent negative stock
-  AND updated_at = $3  -- Optimistic lock
-RETURNING *;
-
--- Soft delete
-UPDATE users
-SET 
-    status = 'deleted',
-    email = CONCAT('deleted_', id, '_', email),  -- Preserve uniqueness
-    updated_at = CURRENT_TIMESTAMP
-WHERE id = $1;
+-- run on PostgreSQL 19.0; NOT NULL ... NOT VALID needs 18 or newer
+SET lock_timeout = '3s';   -- give up instead of queueing every other query behind you
+ALTER TABLE orders ADD COLUMN note text;
+ALTER TABLE orders ADD CONSTRAINT orders_note_nn NOT NULL note NOT VALID;
+-- repeat until no row is updated
+UPDATE orders SET note = ''
+WHERE id IN (SELECT id FROM orders WHERE note IS NULL ORDER BY id LIMIT 1000);
+ALTER TABLE orders VALIDATE CONSTRAINT orders_note_nn;
 ```
 
-#### Complex Queries
-```sql
--- Aggregation with window functions
-SELECT 
-    date_trunc('month', created_at) AS month,
-    COUNT(*) AS order_count,
-    SUM(total_amount) AS revenue,
-    AVG(total_amount) AS avg_order_value,
-    SUM(SUM(total_amount)) OVER (ORDER BY date_trunc('month', created_at)) AS cumulative_revenue
-FROM orders
-WHERE status = 'delivered'
-  AND created_at >= NOW() - INTERVAL '12 months'
-GROUP BY date_trunc('month', created_at)
-ORDER BY month;
+`CREATE INDEX CONCURRENTLY` cannot run inside a transaction, and many migration tools open one by default. When it fails it leaves an invalid index behind: look in `pg_index` for `indisvalid = false` and drop it.
 
--- Recursive CTE for hierarchical data
-WITH RECURSIVE category_tree AS (
-    -- Base case: root categories
-    SELECT id, name, parent_id, 0 AS level, ARRAY[name] AS path
-    FROM categories
-    WHERE parent_id IS NULL
-    
-    UNION ALL
-    
-    -- Recursive case
-    SELECT c.id, c.name, c.parent_id, ct.level + 1, ct.path || c.name
-    FROM categories c
-    JOIN category_tree ct ON c.parent_id = ct.id
-)
-SELECT * FROM category_tree ORDER BY path;
+### Phase 3: prove
 
--- Full-text search
-SELECT 
-    id, 
-    name, 
-    description,
-    ts_rank(search_vector, query) AS rank
-FROM products, plainto_tsquery('english', $1) query
-WHERE search_vector @@ query
-ORDER BY rank DESC
-LIMIT 20;
+```bash
+squawk migrations/*.sql                                   # lock and rewrite hazards
+psql "$TEST_DB" -v ON_ERROR_STOP=1 -f migrations/0042.sql  # without the flag psql continues after an error and exits 0
+psql "$TEST_DB" -c "EXPLAIN (ANALYZE, BUFFERS) SELECT ..."
+pg_restore --exit-on-error -d restore_test backup.dump    # a backup is proven by a restore
 ```
 
-#### Stored Procedures
-```sql
--- Transfer money between accounts
-CREATE OR REPLACE FUNCTION transfer_funds(
-    from_account_id UUID,
-    to_account_id UUID,
-    amount DECIMAL(10, 2)
-) RETURNS BOOLEAN AS $$
-DECLARE
-    from_balance DECIMAL(10, 2);
-BEGIN
-    IF amount IS NULL OR amount <= 0 OR from_account_id = to_account_id THEN
-        RAISE EXCEPTION 'Invalid transfer';
-    END IF;
-    
-    -- Lock in id order to avoid deadlocks
-    PERFORM 1 FROM accounts
-    WHERE id IN (from_account_id, to_account_id) ORDER BY id FOR UPDATE;
-    
-    SELECT balance INTO from_balance FROM accounts WHERE id = from_account_id;
-    
-    IF from_balance IS NULL OR from_balance < amount THEN
-        RAISE EXCEPTION 'Unknown account or insufficient funds';
-    END IF;
-    
-    -- Debit source account
-    UPDATE accounts 
-    SET balance = balance - amount 
-    WHERE id = from_account_id;
-    
-    -- Credit destination account
-    UPDATE accounts 
-    SET balance = balance + amount 
-    WHERE id = to_account_id;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Destination account not found';
-    END IF;
-    
-    -- Record transaction
-    INSERT INTO transactions (from_account, to_account, amount, type)
-    VALUES (from_account_id, to_account_id, amount, 'transfer');
-    
-    RETURN TRUE;
-END;
-$$ LANGUAGE plpgsql;
-```
+- [ ] Run the migration on a copy with production row counts and time it.
+- [ ] Compare estimated and actual rows in the plan. A factor of ten means stale statistics or a correlation the planner cannot see.
+- [ ] Test with at least two concurrent connections if the code locks or counts.
 
----
+## Traps that fail silently
 
-## Phase 4: INDEX
+| Trap | What happens | Do this |
+|---|---|---|
+| Row level security and the table owner | The owner skips every policy. Checked here: the owner saw 2 rows, the app role 1 | Connect as a role that owns nothing, or `FORCE ROW LEVEL SECURITY` |
+| A view over a protected table | Runs with the rights of its owner, so the policy is bypassed. Checked here | `CREATE VIEW ... WITH (security_invoker = true)` |
+| `SET app.user_id` with a transaction pooler | The value stays on the connection and leaks into the next request | `SET LOCAL` or `set_config(name, value, true)` inside the transaction |
+| `NOT IN (subquery)` when the subquery returns a null | No rows at all | `NOT EXISTS` |
+| `UNIQUE (a, b)` with a nullable `b` | Duplicates with null are allowed | `UNIQUE NULLS NOT DISTINCT`, or `NOT NULL` |
+| `LEFT JOIN` with a condition on the right table in `WHERE` | Becomes an inner join | Put the condition in `ON` |
+| `created_at BETWEEN '2026-01-01' AND '2026-01-31'` | Loses the last day after midnight | `>= '2026-01-01' AND < '2026-02-01'` |
+| Read, check in code, then write | Two requests both pass the check | Condition in the `UPDATE`, a constraint, or `SELECT ... FOR UPDATE` |
+| `updated_at` as a version number | Two writes in one transaction or one clock tick are equal | An integer `version` column |
+| Foreign key without an index on the child | Deleting a parent scans the child table | Index it |
 
-### Index Strategy
+MySQL differs in ways that matter for migrations: DDL commits implicitly, so a failed migration stays half applied.
 
-#### Index Types
-```sql
--- B-tree (default) - equality and range queries
-CREATE INDEX idx_orders_created_at ON orders(created_at DESC);
+## Check skills
 
--- Composite index (order matters!)
-CREATE INDEX idx_orders_user_status ON orders(user_id, status);
-
--- Partial index - only index relevant rows
-CREATE INDEX idx_orders_pending ON orders(created_at)
-WHERE status = 'pending';
-
--- GIN index for JSONB
-CREATE INDEX idx_orders_shipping_address ON orders USING GIN(shipping_address);
-
--- GIN index for full-text search
-CREATE INDEX idx_products_search ON products USING GIN(search_vector);
-
--- BRIN index for time-series data (very efficient for sorted data)
-CREATE INDEX idx_logs_created_at ON logs USING BRIN(created_at);
-```
-
-#### Query Analysis
-```sql
--- Analyze query execution plan
-EXPLAIN ANALYZE SELECT * FROM orders WHERE user_id = 'xxx';
-
--- Check index usage
-SELECT 
-    schemaname,
-    relname AS table_name,
-    indexrelname AS index_name,
-    idx_scan,
-    idx_tup_read,
-    idx_tup_fetch
-FROM pg_stat_user_indexes
-ORDER BY idx_scan DESC;
-
--- Find unused indexes
-SELECT 
-    schemaname || '.' || relname AS table,
-    indexrelname AS index,
-    pg_size_pretty(pg_relation_size(i.indexrelid)) AS index_size,
-    idx_scan AS index_scans
-FROM pg_stat_user_indexes ui
-JOIN pg_index i ON ui.indexrelid = i.indexrelid
-WHERE NOT i.indisunique AND idx_scan < 50
-ORDER BY pg_relation_size(i.indexrelid) DESC;
-
--- Find missing indexes (slow queries)
-SELECT 
-    schemaname,
-    relname,
-    seq_scan,
-    seq_tup_read,
-    idx_scan,
-    n_live_tup
-FROM pg_stat_user_tables
-WHERE seq_scan > 0 AND n_live_tup > 10000
-ORDER BY seq_tup_read DESC;
-```
-
----
-
-## Phase 5: GUARD
-
-### Data Integrity
-
-#### Constraints
-```sql
--- Check constraints
-ALTER TABLE products ADD CONSTRAINT check_price_positive 
-    CHECK (price >= 0);
-
--- Unique constraints
-ALTER TABLE order_items ADD CONSTRAINT unique_order_product 
-    UNIQUE (order_id, product_id);
-
--- Foreign keys: declared inline in the schema above
-```
-
-#### Row-Level Security
-```sql
--- Enable RLS
-ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
-ALTER TABLE orders FORCE ROW LEVEL SECURITY;  -- applies to the owner too
-
--- The app sets this per transaction: SET LOCAL app.user_id = '<uuid>'
-CREATE FUNCTION current_user_id() RETURNS UUID LANGUAGE sql STABLE
-    AS $$ SELECT NULLIF(current_setting('app.user_id', true), '')::uuid $$;
-
--- Policy: Users can only see their own orders
-CREATE POLICY orders_user_policy ON orders
-    FOR ALL
-    TO authenticated_users
-    USING (user_id = current_user_id());
-
--- Policy: Admins can see all orders
-CREATE POLICY orders_admin_policy ON orders
-    FOR ALL
-    TO admin_role
-    USING (true);
-```
-
-#### Audit Logging
-```sql
--- Audit table
-CREATE TABLE audit_log (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    table_name VARCHAR(50) NOT NULL,
-    record_id UUID NOT NULL,
-    action VARCHAR(10) NOT NULL,
-    old_data JSONB,
-    new_data JSONB,
-    changed_by UUID,
-    changed_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-
--- Audit trigger function
-CREATE OR REPLACE FUNCTION audit_trigger()
-RETURNS TRIGGER AS $$
-BEGIN
-    IF TG_OP = 'DELETE' THEN
-        INSERT INTO audit_log (table_name, record_id, action, old_data, changed_by)
-        VALUES (TG_TABLE_NAME, OLD.id, 'DELETE', row_to_json(OLD), current_user_id());
-        RETURN OLD;
-    ELSIF TG_OP = 'UPDATE' THEN
-        INSERT INTO audit_log (table_name, record_id, action, old_data, new_data, changed_by)
-        VALUES (TG_TABLE_NAME, NEW.id, 'UPDATE', row_to_json(OLD), row_to_json(NEW), current_user_id());
-        RETURN NEW;
-    ELSIF TG_OP = 'INSERT' THEN
-        INSERT INTO audit_log (table_name, record_id, action, new_data, changed_by)
-        VALUES (TG_TABLE_NAME, NEW.id, 'INSERT', row_to_json(NEW), current_user_id());
-        RETURN NEW;
-    END IF;
-END;
-$$ LANGUAGE plpgsql;
-
--- Apply audit trigger
-CREATE TRIGGER orders_audit
-    AFTER INSERT OR UPDATE OR DELETE ON orders
-    FOR EACH ROW EXECUTE FUNCTION audit_trigger();
-```
-
----
-
-## Phase 6: NORMALIZE
-
-### Normalization Guide
-
-#### Normal Forms
-```markdown
-**1NF (First Normal Form):**
-- Eliminate repeating groups
-- Create separate tables for each set of related data
-- Identify each set with a primary key
-
-**2NF (Second Normal Form):**
-- Meet 1NF requirements
-- Remove partial dependencies
-- Non-key columns depend on the whole primary key
-
-**3NF (Third Normal Form):**
-- Meet 2NF requirements
-- Remove transitive dependencies
-- Non-key columns depend only on the primary key
-
-**When to Denormalize:**
-- Read-heavy workloads
-- Complex JOINs causing performance issues
-- Reporting/analytics queries
-- Caching frequently accessed data
-```
-
-#### Denormalization Strategies
-```sql
--- Store computed values
-ALTER TABLE orders ADD COLUMN item_count INTEGER DEFAULT 0;
-
--- Update on trigger
-CREATE OR REPLACE FUNCTION update_order_item_count()
-RETURNS TRIGGER AS $$
-BEGIN
-    UPDATE orders o SET item_count = (
-        SELECT COUNT(*) FROM order_items WHERE order_id = o.id
-    ) WHERE o.id IN (OLD.order_id, NEW.order_id);
-    RETURN NULL;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER order_items_count
-    AFTER INSERT OR UPDATE OR DELETE ON order_items
-    FOR EACH ROW EXECUTE FUNCTION update_order_item_count();
-
--- Materialized view for reports
-CREATE MATERIALIZED VIEW monthly_sales AS
-SELECT 
-    date_trunc('month', created_at) AS month,
-    COUNT(*) AS order_count,
-    SUM(total_amount) AS revenue
-FROM orders
-WHERE status = 'delivered'
-GROUP BY date_trunc('month', created_at);
-
--- Refresh periodically (CONCURRENTLY requires a unique index)
-CREATE UNIQUE INDEX idx_monthly_sales_month ON monthly_sales(month);
-REFRESH MATERIALIZED VIEW CONCURRENTLY monthly_sales;
-```
-
----
-
-## Migration Best Practices
-
-### Tooling
-
-- **atlas** — schema-as-code (HCL/SQL/ORM), declarative + versioned workflows, 50+ built-in migration analyzers. Over hand-written Flyway migrations.
-- **pgroll** (Postgres) — automates the expand/contract pattern below: old and new schema versions coexist, application cuts over, instant rollback. Works on RDS/Aurora.
-- **pglite** — full Postgres in WASM, 3MB. **Alpha: no durability, single-user — local dev, tests, and local-first apps only, never production.**
-
-### Schema Migration
-```sql
--- Migration: Add new column (zero-downtime)
--- Step 1: Add nullable column
-ALTER TABLE users ADD COLUMN phone VARCHAR(20);
-ALTER TABLE users ALTER COLUMN phone SET DEFAULT '';
-
--- Step 2: Backfill data (in batches)
-UPDATE users SET phone = '' WHERE phone IS NULL AND id IN (
-    SELECT id FROM users WHERE phone IS NULL LIMIT 1000
-);
-
--- Step 3: Add constraint without a long lock (PostgreSQL 18+)
-ALTER TABLE users ADD CONSTRAINT users_phone_nn NOT NULL phone NOT VALID;
-ALTER TABLE users VALIDATE CONSTRAINT users_phone_nn;
-
--- Migration: Rename column (with compatibility)
--- Step 1: Add new column
-ALTER TABLE users ADD COLUMN full_name VARCHAR(100);
-
--- Step 2: Deploy application code that writes both columns
--- Step 3: Backfill in batches
-UPDATE users SET full_name = name WHERE id IN (
-    SELECT id FROM users WHERE full_name IS NULL AND name IS NOT NULL LIMIT 1000
-);
-
--- Step 4: Move reads, stop writing the old column, then drop it
-ALTER TABLE users DROP COLUMN name;
-```
-
----
-
-## Performance Checklist
-
-```markdown
-### Query Performance
-- [ ] Use EXPLAIN ANALYZE for slow queries
-- [ ] Avoid SELECT * (specify columns)
-- [ ] Use pagination (LIMIT/OFFSET or cursor)
-- [ ] Avoid N+1 queries (use JOINs or batch)
-- [ ] Use prepared statements
-
-### Index Performance
-- [ ] Index foreign keys
-- [ ] Index columns in WHERE clauses
-- [ ] Index columns in ORDER BY
-- [ ] Remove unused indexes
-- [ ] Use partial indexes where appropriate
-
-### Schema Performance
-- [ ] Use appropriate data types
-- [ ] Normalize to reduce redundancy
-- [ ] Denormalize for read performance
-- [ ] Partition large tables
-- [ ] Archive old data
-```
-
----
+| When | Skill |
+|---|---|
+| A migration was added or edited | `apei-backend:migration-check` |
+| New table, policy, or view | `apei-backend:access-rules-check` |
+| New column with personal data | `apei-backend:privacy-check` |
+| Comparing two exports | `apei-office:reconcile-lists` |
+| Before saying "done" | `apei:prove-done` |
 
 ## Remember
 
-> **Good database design is the foundation of application performance. Measure, optimize, iterate.**
-
-Database principles:
-1. **Design for queries**: Schema should support access patterns
-2. **Normalize first**: Denormalize only when needed
-3. **Index strategically**: Too many indexes slow writes
-4. **Validate data**: Use constraints at database level
-5. **Plan for scale**: Design for growth from the start
-
-Every database decision should consider:
-- Data integrity
-- Query performance
-- Maintenance overhead
-- Future scalability
+> The schema outlives the code. Make wrong data impossible to store, make every change in two deploys, and restore a backup before you need one.

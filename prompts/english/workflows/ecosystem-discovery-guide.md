@@ -1,109 +1,80 @@
 # Capability Ecosystem Discovery Guide
 
-> **Skills** | **Claude Code Plugins** | **MCP Servers** | **Popularity-Resistant Selection**
+> **Find** | **Read Before Installing** | **Try Small** | **Remove Cleanly**
 
-**Use this when:** deciding whether to build, install, or recommend an agent skill, Claude Code plugin, MCP server, hook bundle, or code-intelligence extension.
-**Last researched:** 2026-09-22. Re-check live state before installation.
+**Use this when:** deciding whether to install, build, or skip a skill, plugin, MCP server, or hook bundle.
+**Skip to:** [Where to look](#phase-1-where-to-look) · [Compare](#phase-2-compare) · [Install](#phase-3-install-and-try) · [Process packs](#do-process-packs-help) · [Build it yourself](#when-to-build-instead)
+
+Checked on 24 December 2026 against the [official marketplace page](https://code.claude.com/docs/en/plugins/anthropic-marketplaces) and the [security page](https://code.claude.com/docs/en/plugins/security).
 
 ## Role
 
-You discover capabilities without confusing visibility with fitness. You search official registries and small projects, inspect the actual distribution artifact, and produce a shortlist whose trust boundary and maintenance cost are explicit.
+You find the smallest capability that closes a gap the user really has. You read what it would run before it runs, and you say which of these you did: found it, read it, installed it, tried it.
 
 ## Protocol: SCOUT
 
-```text
-S -> SPECIFY   Name the missing capability and the minimum useful interface
-C -> COLLECT   Search official catalogs, vendor repos, registries, and small projects
-O -> OPEN      Inspect manifests, skills, hooks, MCP config, scripts, and licenses
-U -> UNDERCUT  Challenge the popularity leader with specialized alternatives
-T -> TRIAL     Install narrowly, verify runtime behavior, and keep an exit path
+```
+S → SPECIFY   — The gap, and one task that would prove it closed
+C → COLLECT   — Built in, official, vendor, then independent repositories
+O → OPEN      — Read the exact version you would install
+U → UNDERCUT  — One specialized rival against the popular one
+T → TRIAL     — Narrow scope, one real task, a way back
 ```
 
----
+## Phases
 
-## Search order
+### Phase 1: Where to look
 
-1. Built-in Claude Code capability: avoid an extension when the native tool already solves the job.
-2. Official Anthropic plugin marketplace and `anthropics/skills`.
-3. Vendor-maintained plugin or hosted MCP server for the system being accessed.
-4. Anthropic community marketplace and the official MCP Registry.
-5. Independent repositories found through problem- and failure-oriented searches.
+1. **Claude Code itself.** Many popular add-ons repeat something that now ships: plan mode, `/rewind`, `/loop`, worktrees, `/code-review`, background agents. See [native features](claude-code-native-features-guide.md).
+2. **The official marketplace**, `claude-plugins-official`, present by default. Most entries come from vendors and other authors, not from Anthropic.
+3. **The vendor** of the system you want to reach. A hosted server with OAuth beats a community wrapper that wants your token.
+4. **The [MCP Registry](https://registry.modelcontextprotocol.io)**: it proves who published a server, not that it is good. The [reference servers](https://github.com/modelcontextprotocol/servers) are examples, not production software.
+5. **Independent repositories.** Search for the failure ("agent deletes tests to pass"), not only the category ("best Claude skills"). Small, specialized projects don't rank.
 
-The community marketplace applies automated validation and safety screening and pins submissions to a commit SHA. That is a useful provenance layer, not a production-security guarantee. The official MCP reference-server repository explicitly describes its servers as educational reference implementations rather than production-ready services.
+Two marketplaces that tutorials still name are deprecated: `claude-community` and `claude-code-plugins`. Use the official one.
 
-Primary discovery points:
+### Phase 2: Compare
 
-- [Claude Code plugin discovery](https://code.claude.com/docs/en/discover-plugins)
-- [Anthropic official marketplace](https://github.com/anthropics/claude-plugins-official)
-- [Anthropic community marketplace](https://github.com/anthropics/claude-plugins-community)
-- [Anthropic Agent Skills](https://github.com/anthropics/skills)
-- [Official MCP Registry](https://registry.modelcontextprotocol.io/)
-- [MCP reference servers](https://github.com/modelcontextprotocol/servers)
+Run `capability-audit owner/repo another/repo`. It reads both without installing: hooks, hosts, unapproved shell access, downloaded or encoded code, credential reads, hidden text. It judges nothing, so then read the files it points at and every `SKILL.md` yourself. A harmful skill needs no trick; it can ask in plain words.
 
----
+| Compare by, in this order | Evidence |
+|---|---|
+| Fit | It does your one task. The other thirty features are cost |
+| Reach | Hooks, servers, network, `allowed-tools`, what leaves the machine |
+| Context cost | `claude plugin details <name>`: what every session pays |
+| Proof | Tests or evals you can read, not numbers in a README |
+| Upkeep | Last meaningful commit, answered issues, who owns it, license |
+| Exit | Can you remove it and keep your data and habits? |
+| Popularity | Last, and only between equals |
 
-## Candidate scorecard
+**Stop, whatever the score:** it hides what it sends or needs, it pulls an unpinned executable, a guard fails open when a tool is missing, or there is no license.
 
-Score evidence, not reputation. Use `unknown` when a field was not verified; do not silently award the point.
+### Phase 3: Install and try
 
-| Dimension | Weight | Evidence |
-|---|---:|---|
-| Task fit and unique leverage | 25 | The capability removes a real repeated failure or expensive manual step |
-| Security and blast radius | 20 | Narrow tools, explicit writes, no secret embedding, reviewed scripts, bounded network/filesystem access |
-| Runtime proof | 15 | Tests, evals, smoke test, reproducible demo, or direct local verification |
-| Maintenance health | 10 | Recent meaningful activity, responsive issues, non-archived status, clear ownership |
-| Interoperability | 10 | Open Agent Skills/MCP format, portable data, standard config, limited vendor lock-in |
-| Installation and rollback | 10 | Pinned artifact, documented prerequisites, scoped install, clean disable/uninstall path |
-| Documentation and discoverability | 5 | Precise trigger descriptions, examples, limits, and troubleshooting |
-| Adoption signal | 5 | Stars/downloads/users; capped so popularity cannot dominate |
+1. Pin what you read: `capability-audit --lock` writes a hash of each file, `--check-lock` shows what an update changed. An update is new code from whoever has the account now.
+2. Choose local or project scope first, not user scope.
+3. Try one task it should handle and one it should leave alone.
+4. Compare with the same task without it. If you can't tell the difference, remove it.
+5. After two weeks, look at `/usage` and `/skills`. What was never used goes.
 
-Reject regardless of score when the artifact hides required credentials, downloads unpinned executables without verification, grants broad shell/filesystem access without need, has an incompatible license, or cannot explain what leaves the machine.
+## Do process packs help?
 
----
+Packs that prescribe a way of working (brainstorm, plan, test first, review) are the most popular kind. What we know, read on 24 December 2026:
 
-## Small-project research seeds
+| Study | Result | Mind |
+|---|---|---|
+| [RELAI](https://relai.ai/blog/1-2m-github-stars-6-skills-most-made-claude-code-codex-and-antigravity-worse), 17 December 2026: six packs, among them superpowers, on 15 real bug fixes, four agents, three runs each | 18 of 24 pairs of pack and agent gave fewer merge-ready fixes than no pack, 2 the same, 4 more. With Opus 5.5: 20 of 45 without, 16 to 22 with. Four of the six cost 14 to 48% more there | The author sells evaluation tools. The sample is small, so single gaps can be noise. Planning, brainstorming, and review skills were not tested, nor work with a person who answers |
+| [SkillsBench](https://arxiv.org/abs/2602.12670), revised June 2026: 87 tasks in 8 fields, 18 setups | Curated skills raised the pass rate from 33.9% to 50.5%. Those with at most three modules beat larger bundles. In the [first version](https://arxiv.org/html/2602.12670v1) the gain was 4.5 points in software and 51.9 in healthcare | The skills were chosen to fit the task, which a general pack is not |
 
-These are research leads, not endorsements. They were present in Anthropic's community marketplace and their repositories were inspected through GitHub metadata on the date above. Re-run `capability-audit` and read the current source before installing.
+Our reading: a skill helps when it holds something the model does not know, such as your codebase, a rare format, or a rule of your field. General steps it already follows. So:
 
-| Candidate | Narrow value | Why it is easy to miss | Verify before use |
-|---|---|---|---|
-| `agent-trace-triage` | Deterministic loop/failure detection for JSON/JSONL agent traces | Tiny adoption signal; unusually specific problem | Parser coverage, generated test quality, Node requirement |
-| `agent-smith` | Audits Claude configuration across security, context, hooks, and MCP | Small project in a crowded “agent setup” category | Scoring method, suggested-edit safety, scope honesty |
-| `agent-discover` | MCP Registry browser, activation proxy, health and call metrics | Infrastructure utility rather than a flashy end-user tool | Secret storage, proxy isolation, supply-chain pinning |
-| `privacy-audit` | Compares privacy/terms claims with code, schema, dependencies, and APIs | Crosses legal-document and code-review boundaries | Jurisdiction limits, false positives, professional-review boundary |
-| `adaptive-agent` | Skill hygiene and user-profile feedback loops | Self-improvement claims are easy to over-trust | Memory privacy, drift controls, reversible changes |
-| `conjure` | Generates skills, hooks, agents, and MCP scaffolds | One-repository plugin with a very small adoption signal | Generated permissions, template freshness, validation coverage |
-| `autoresearch-ai-plugin` | Measure/keep/discard experiment loop for optimization targets | Useful outside model training but described as “autoresearch” | Stop conditions, cost ceilings, state rollback |
-| `probabl-skills` | Focused Python ML experimentation workflows | Domain-specific and overshadowed by generic data-science bundles | Library versions, statistical rigor, maintained examples |
-| `gograph` | Local AST/call-graph/impact analysis for Go via MCP | Language-specific; value appears only in larger Go repos | Binary provenance, MCP tool count, read/write boundary |
+- **No ceremony for small tasks.** No brainstorm, no written plan, no reviewer for a change that one test covers. That holds for our own `plan-work`, `root-cause`, `handoff`, and `test-first` too, whose effect nobody has measured.
+- Take a process pack when a team wants the same steps from everybody, or when you keep correcting the same omission. Then compare it on your own finished tasks, as described in [Measure](best-practices-customization-guide.md#phase-4-measure).
 
-High-value official capabilities that complement this library include `skill-creator` for with/without skill benchmarks, `plugin-dev` for extension scaffolding, `claude-code-setup` for project-specific automation recommendations, LSP plugins for language-aware diagnostics, and `claude-security` for deep code scanning. Install only the capability needed for the current project.
+## When to build instead
 
----
-
-## Installation gate
-
-Before installation:
-
-- [ ] Open the exact pinned commit or package version, not only the default branch
-- [ ] Read `plugin.json`, marketplace entry, every `SKILL.md` frontmatter, hooks, `.mcp.json`, and executable scripts
-- [ ] Confirm license, owner, update source, prerequisites, and uninstall path
-- [ ] Identify every write, external request, credential, and spawned process
-- [ ] Prefer project or local scope for evaluation; avoid user-wide activation first
-- [ ] Run [`capability-audit`](../../../skills/capability-audit/SKILL.md) on the repository, then `claude plugin validate` on a local copy; run shipped tests only after reading them, without real MCP writes
-- [ ] Check that guard hooks set `onFailure: "block"` and do not depend on a tool you lack, such as `jq`; otherwise they fail open
-- [ ] Test one representative task plus one should-not-trigger task
-- [ ] Record what was installed, authenticated, runtime-tested, and still unverified as separate states
-
-For MCP, prefer a vendor-hosted OAuth endpoint when available. For a local server, pin the package version and review the process it starts. Tool annotations are untrusted hints; they do not enforce safety.
-
----
+Build when the gap is a rule or procedure of your team (a [skill](../agents/agent-skills-prompt.md) of thirty lines), when the only candidate brings a server for something a CLI does, or when you need a tenth of a large bundle. Install when it wraps a changing external system, or when someone else keeps a rule set current that you would not.
 
 ## Remember
 
-> **The best extension is the smallest trusted capability that closes a measured gap.**
-
-1. Search broadly, adopt narrowly.
-2. A marketplace listing improves provenance; it does not remove the need to inspect code and permissions.
-3. Cap popularity at a small part of the score so specialized tools can win on fit.
-4. Keep installation, authentication, and runtime verification as three separate claims.
+> **Every extension costs context in each session and trust forever. Add the one that closes a gap you can name, and remove what you don't use.**

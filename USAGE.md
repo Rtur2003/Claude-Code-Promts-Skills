@@ -1,11 +1,29 @@
 # Usage Guide
 
+## With the plugins
+
+Say what you want in your own words, or type the command. [Start here](docs/start-here.md) has the list by field.
+
+| Situation | Say or type |
+|---|---|
+| Claude says that it is done | `/apei:prove-done` |
+| The build went green after an AI change | `/apei:diff-integrity` |
+| An agent suggested a package | `/apei:dependency-check npm:<name>` |
+| You want a second opinion on a branch | "Use the diff-reviewer agent on this branch" |
+| An agent wrote both the code and its tests | `/apei-quality:mutation-check` |
+| A migration goes live tonight | `/apei-backend:migration-check` |
+| A Terraform plan is too long to read | `/apei-infra:plan-risk` |
+| A total in a workbook looks wrong | `/apei-office:workbook-check` |
+| A reference list came from an AI | `/apei-research:reference-check` |
+| You upgrade to a new Claude model | `/apei-ai:claude-api-scan` |
+
+The rest of this page is about the prompts.
+
 ## Selection Rules
 
-1. Start with [REPOSITORY-MAP.md](REPOSITORY-MAP.md) for fast orientation.
-2. Start with **Agent System**.
-3. Add **one** specialist prompt if required.
-4. Validate with explicit success criteria before adding more prompts.
+1. Load nothing for a change you can describe in one sentence.
+2. Otherwise take **Agent System** plus the **one** specialist for the field.
+3. Take a second only when the task spans two fields ([rules](prompts/english/workflows/prompt-selector-guide.md#composition-tiers-source-of-truth)).
 
 ## Common Scenarios
 
@@ -63,4 +81,4 @@ Use the 90-day governance process to keep the prompt set lean:
 ## Outcome-First Task Briefs
 
 For short, high-signal task specs, use:
-- [Task-to-Outcome Scenario Pack](prompts/english/examples/task-outcome-scenarios-example.md)
+- [Recorded examples](prompts/english/examples/README.md)

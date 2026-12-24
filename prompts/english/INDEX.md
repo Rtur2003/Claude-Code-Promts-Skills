@@ -71,12 +71,16 @@ Selection logic source: [workflows/prompt-selector-guide.md](workflows/prompt-se
 | Design a UI component system | [agents/ui-design-systems-prompt.md](agents/ui-design-systems-prompt.md) |
 | Research a consequential question or compare products/services with source verification | [agents/evidence-driven-research-prompt.md](agents/evidence-driven-research-prompt.md) |
 
+## Checks that go with the prompts
+
+A prompt says what to decide. A check shows what is wrong in your files. The plugins and their first commands are listed by field in [start-here.md](../../docs/start-here.md).
+
 ## Catalogs
 
 - Agent prompts: [agents/INDEX.md](agents/INDEX.md) (with token counts)
 - Project-type prompts: [project-types/INDEX.md](project-types/INDEX.md)
 - Workflow guides: [workflows/INDEX.md](workflows/INDEX.md)
-- Archived prompts: [agents/archive/INDEX.md](agents/archive/INDEX.md)
+- Retired prompts and what replaced them: [agents/archive/INDEX.md](agents/archive/INDEX.md)
 
 ## Foundation Prompt
 
@@ -93,11 +97,11 @@ Selection logic source: [workflows/prompt-selector-guide.md](workflows/prompt-se
 | Data Science & ML | Python, PyTorch, scikit-learn, MLOps, LLM apps | [View](project-types/data-science-ml-prompt.md) |
 | Mobile | Swift 6, Kotlin, Compose, KMP, React Native, Flutter | [View](project-types/mobile-development-prompt.md) |
 | DevOps & CI/CD | Kubernetes, Gateway API, Docker, OpenTofu, GitHub Actions, Cloudflare | [View](project-types/devops-cicd-prompt.md) |
-| Database & SQL | PostgreSQL 17, pgvector, Valkey, SQLite, indexing | [View](project-types/database-sql-prompt.md) |
+| Database & SQL | PostgreSQL 19, pgvector, Valkey, SQLite, indexing | [View](project-types/database-sql-prompt.md) |
 | General Software | Python, TypeScript, Go, Rust, Java, C# | [View](project-types/general-software-development-prompt.md) |
 | Game Development | Unity 6, Unreal 5, Godot 4, Bevy, netcode | [View](project-types/game-development-prompt.md) |
 | Embedded & IoT | C, Rust (Embassy), ESP-IDF, Zephyr, Matter, MQTT 5, TinyML | [View](project-types/embedded-iot-prompt.md) |
-| Blockchain & Web3 | Solidity 0.8, Foundry, L2s, ERC-4337/7702 | [View](project-types/blockchain-web3-prompt.md) |
+| Blockchain & Web3 | Solidity 0.9, Foundry, L2s, ERC-4337/7702 | [View](project-types/blockchain-web3-prompt.md) |
 | Desktop Apps | Tauri 2, Electron, .NET MAUI, Qt 6 | [View](project-types/desktop-development-prompt.md) |
 
 ## Examples & Guides

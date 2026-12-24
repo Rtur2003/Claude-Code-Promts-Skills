@@ -1,37 +1,13 @@
 # Archived Agent Prompts
 
-> Historical prompts moved out of the active catalog to reduce overlap and improve prompt selection speed.
+Five prompts were retired and deleted on 24 December 2026. This page says what to use instead. The old texts are in the git history; don't run commands from them, because some name packages that do not exist.
 
-## Archive Policy
+| Retired prompt | Use now |
+|---|---|
+| Error Analysis | [Debugging & Troubleshooting](../debugging-troubleshooting-prompt.md); the `root-cause` skill for the method |
+| Project Workflow | [Agent System](../claude-agent-system-prompt.md); the `plan-work` skill; [Full-Stack Development](../fullstack-development-prompt.md) for a new project |
+| Integration Guardian | [Code Review](../code-review-prompt.md) for missed callers; the `contract-diff`, `reuse-check`, and `prove-done` skills |
+| Claude Code Token Optimization | [Claude Code Workflow](../claude-code-workflow-prompt.md), [Thinking & Planning](../claude-code-modes-prompt.md), [Model Selection](../../workflows/model-selection-guide.md); the `session-cost` skill |
+| Prompt Chaining | [Multi-Agent Orchestration](../multi-agent-orchestration-prompt.md), including workflows shipped in a plugin |
 
-A prompt is archived when at least one of these is true:
-- It duplicates guidance already covered by `claude-agent-system-prompt.md`.
-- A newer specialist prompt provides better, more complete coverage.
-- It adds selection friction without clear incremental outcome value.
-
-## Keep / Merge / Archive Decisions
-
-| Prompt | Status | Merged Into | Reason |
-|--------|--------|-------------|--------|
-| Error Analysis | Archive | Debugging & Troubleshooting + Agent System | Overlaps with production debugging flow and root-cause loop |
-| Project Workflow | Archive | Agent System + Technology Stack + Full-Stack Development | Lifecycle planning is now covered by core + stack-specific prompts |
-| Integration Guardian | Archive | Code Review + Testing + Monitoring & Observability | Cross-cutting integrity checks are distributed in stronger specialist prompts |
-| Claude Code Token Optimization | Archive | Claude Code Thinking & Planning + Claude Code Workflow + Model Selection Guide | Token and effort strategy is now covered by effort levels, context discipline, and model choice |
-| Prompt Chaining | Archive | Agent System + Multi-Agent Orchestration | Multi-step planning is handled by the core loop, subagents, and dynamic workflows |
-
-## Access Archived Content
-
-Archived files remain available for reference:
-- [Error Analysis](error-analysis-prompt.md)
-- [Project Workflow](project-workflow-prompt.md)
-- [Integration Guardian](integration-guardian-prompt.md)
-- [Claude Code Token Optimization](claude-code-token-optimization-prompt.md)
-- [Prompt Chaining](prompt-chaining-prompt.md)
-
-Compatibility stubs preserve old inbound paths and redirect to the archive plus the active replacement:
-
-- [Error Analysis stub](../error-analysis-prompt.md)
-- [Project Workflow stub](../project-workflow-prompt.md)
-- [Integration Guardian stub](../integration-guardian-prompt.md)
-- [Claude Code Token Optimization stub](../claude-code-token-optimization-prompt.md)
-- [Prompt Chaining stub](../prompt-chaining-prompt.md)
+A prompt is retired when another prompt says the same, when a skill does the job with a check that runs, or when loading it changes nothing in the result. The file is deleted, and it gets a row here with its replacement.
