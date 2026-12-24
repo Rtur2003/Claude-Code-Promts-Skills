@@ -1,0 +1,15 @@
+{
+  "name": "apei-quality",
+  "displayName": "APEI quality: tests, coverage, reuse, pull requests, releases",
+  "description": "Checks whether tests would notice a bug, which changed lines no test runs, how flaky a test is, what was copied, whether a pull request says what the diff does, and what a package would publish. Tested scripts, no installation.",
+  "version": "4.0.0",
+  "author": { "name": "Rtur2003" },
+  "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+  "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+  "license": "MIT",
+  "keywords": ["testing", "mutation-testing", "coverage", "flaky-tests", "code-duplication", "pull-requests", "code-review", "release", "npm", "pypi"],
+  "engines": { "claude-code": ">=2.1.295" },
+  "experimental": {
+    "evals": "evals"
+  }
+}

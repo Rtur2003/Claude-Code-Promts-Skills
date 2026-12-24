@@ -1,23 +1,119 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "claude-code-prompts",
-  "description": "Evidence checks, safety hooks, review agents, and specialist prompts for Claude Code.",
-  "owner": {
-    "name": "Rtur2003"
-  },
+  "description": "Checks that show whether work done with AI holds up, in small plugins per field, with safety hooks, review agents, and prompts.",
+  "owner": { "name": "Rtur2003" },
   "plugins": [
     {
       "name": "apei",
-      "description": "Catches weakened tests, invented packages, dead hooks, and unproven 'done' claims, and routes tasks to specialist prompts.",
+      "description": "Did it really work? Catches weakened tests, invented packages, dead hooks, and unproven 'done' claims. Includes safety hooks, review agents, and prompts for many fields.",
       "source": "./",
       "category": "development",
       "tags": ["verification", "code-review", "security", "hooks", "prompts"],
       "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
       "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
       "license": "MIT"
+    },
+    {
+      "name": "apei-quality",
+      "description": "Would your tests notice a bug? Test quality, coverage of your change, flaky tests, copied code, pull request texts, and what a package would publish.",
+      "source": "./plugins/apei-quality",
+      "category": "development",
+      "tags": ["testing", "coverage", "flaky-tests", "pull-requests", "release"],
+      "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "license": "MIT"
+    },
+    {
+      "name": "apei-backend",
+      "description": "Is this safe to deploy? Database migrations that lock tables, API changes that break clients, data anyone can read, and personal data in logs.",
+      "source": "./plugins/apei-backend",
+      "category": "development",
+      "tags": ["database", "migrations", "api", "access-control", "privacy"],
+      "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "license": "MIT"
+    },
+    {
+      "name": "apei-web",
+      "description": "Can everyone use the page? Accessibility, color contrast, missing translations, broken static sites, and help with interface design.",
+      "source": "./plugins/apei-web",
+      "category": "development",
+      "tags": ["accessibility", "contrast", "i18n", "static-site", "design"],
+      "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "license": "MIT"
+    },
+    {
+      "name": "apei-infra",
+      "description": "What will this pipeline or plan do? GitHub Actions, Terraform, CloudFormation, and Pulumi plans, containers, Kubernetes, and alerts.",
+      "source": "./plugins/apei-infra",
+      "category": "development",
+      "tags": ["github-actions", "terraform", "docker", "kubernetes", "sre"],
+      "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "license": "MIT"
+    },
+    {
+      "name": "apei-data",
+      "description": "Can you trust the numbers? Notebooks run out of order, leaks between training and test data, misread A/B tests, messy tables, and Airflow and dbt mistakes.",
+      "source": "./plugins/apei-data",
+      "category": "development",
+      "tags": ["data-science", "notebooks", "ab-testing", "data-quality", "dbt"],
+      "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "license": "MIT"
+    },
+    {
+      "name": "apei-office",
+      "description": "For spreadsheets, contracts, and plans, no coding needed: typed-over formulas, lists that do not add up, undefined terms, changed numbers, and overbooked schedules.",
+      "source": "./plugins/apei-office",
+      "category": "development",
+      "tags": ["excel", "reconciliation", "contracts", "documents", "planning"],
+      "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "license": "MIT"
+    },
+    {
+      "name": "apei-research",
+      "description": "Does the source really say that? Invented references, quotes that are not in the source, documentation that no longer matches the code, vague requirements, and uneven grading.",
+      "source": "./plugins/apei-research",
+      "category": "development",
+      "tags": ["citations", "fact-checking", "documentation", "requirements", "education"],
+      "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "license": "MIT"
+    },
+    {
+      "name": "apei-ai",
+      "description": "For people who build with Claude: outdated API calls, confusing tool lists, agent tests, rules that nobody enforces, long runs, and where a session's tokens went.",
+      "source": "./plugins/apei-ai",
+      "category": "development",
+      "tags": ["claude-api", "agents", "mcp", "evals", "cost"],
+      "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "license": "MIT"
+    },
+    {
+      "name": "apei-apps",
+      "description": "For mobile, desktop, embedded, game, and smart contract projects: store rejections, Electron and Tauri settings, firmware, Unity and Godot, and Solidity.",
+      "source": "./plugins/apei-apps",
+      "category": "development",
+      "tags": ["mobile", "electron", "embedded", "unity", "solidity"],
+      "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "license": "MIT"
+    },
+    {
+      "name": "apei-all",
+      "description": "All APEI plugins in one step. Adds the text of every skill to each session, so pick single packs if you work in one or two fields.",
+      "source": "./plugins/apei-all",
+      "category": "development",
+      "tags": ["bundle"],
+      "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+      "license": "MIT"
     }
   ],
-  "renames": {
-    "claude-code-prompts": "apei"
-  }
+  "renames": { "claude-code-prompts": "apei" }
 }

@@ -1,0 +1,15 @@
+{
+  "name": "apei-data",
+  "displayName": "APEI data: notebooks, splits, experiments, tables, pipelines",
+  "description": "Finds the mistakes that give a wrong number and no error: notebooks that cannot be repeated, test rows in the training data, A/B tests read too early, damaged CSV files, and pipelines that double rows on a rerun. Offline, with tested scripts.",
+  "version": "4.0.0",
+  "author": { "name": "Rtur2003" },
+  "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+  "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
+  "license": "MIT",
+  "keywords": ["data-quality", "jupyter", "notebook", "machine-learning", "data-leakage", "ab-testing", "statistics", "csv", "dbt", "airflow", "dagster", "sql"],
+  "engines": { "claude-code": ">=2.1.295" },
+  "experimental": {
+    "evals": "evals"
+  }
+}
