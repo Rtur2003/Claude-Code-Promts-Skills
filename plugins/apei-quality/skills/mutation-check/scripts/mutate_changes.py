@@ -499,7 +499,7 @@ def make_link(source, target):
         if os.name != "nt":
             raise
         import _winapi  # a junction needs no administrator rights
-        _winapi.CreateJunction(source, target)
+        _winapi.CreateJunction(str(source), str(target))
 
 
 def is_link(path):

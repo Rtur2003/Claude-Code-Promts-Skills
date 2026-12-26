@@ -317,6 +317,12 @@ class Run(TempCase):
         self.assertEqual(status, 1, output)
         self.assertEqual((self.root / "node_modules/dep/index.js").read_text(encoding="utf-8"), "keep")
 
+    @unittest.skipUnless(os.name == "nt", "junctions exist on Windows only")
+    def test_dependencies_without_the_right_to_make_links(self):
+        # The Windows runners of GitHub may create symbolic links; most Windows users may not.
+        with mock.patch.object(tool.os, "symlink", side_effect=OSError(1314, "privilege not held")):
+            self.test_dependencies_are_linked_and_survive()
+
     @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_killed_in_the_middle(self):
         script = SKILLS / "mutation-check" / "scripts" / "mutate_changes.py"

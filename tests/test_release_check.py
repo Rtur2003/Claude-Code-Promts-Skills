@@ -252,6 +252,7 @@ class FromTheRepository(TempCase):
     def setUp(self):
         super().setUp()
         self.git("init", "-q", "-b", "main")
+        self.git("config", "core.excludesFile", "")  # a personal ignore list must not decide what the tests commit
         self.git("remote", "add", "origin", "https://github.com/acme/pay-tools.git")
 
     def commit(self, **files):
