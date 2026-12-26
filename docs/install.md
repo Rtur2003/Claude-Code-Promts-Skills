@@ -58,7 +58,7 @@ claude plugin marketplace remove claude-code-prompts       # everything, with sa
 
 Every plugin has a `version` in its `plugin.json`, and all of them are released together with the same number. You get new content only when that number goes up. Our bundle asks for no particular version, so it takes what the marketplace has.
 
-If your own plugin depends on one of ours and needs a fixed version, Claude Code looks for a git tag named `<plugin>--v<version>`, for example `apei-quality--v4.0.0` ([docs](https://code.claude.com/docs/en/plugins/dependencies#tag-plugin-releases-for-version-resolution)). Without such a tag it takes the current copy and refuses to load your plugin if the version does not fit. To stay on one state of the whole library, add the marketplace with a tag or commit: `claude plugin marketplace add Rtur2003/Claude-Code-Promts-Skills#<ref>`.
+If your own plugin depends on one of ours and needs a fixed version, Claude Code looks for a git tag named `<plugin>--v<version>`, for example `apei-quality--v4.0.1` ([docs](https://code.claude.com/docs/en/plugins/dependencies#tag-plugin-releases-for-version-resolution)). Without such a tag it takes the current copy and refuses to load your plugin if the version does not fit. To stay on one state of the whole library, add the marketplace with a tag or commit: `claude plugin marketplace add Rtur2003/Claude-Code-Promts-Skills#<ref>`.
 
 ## Codex
 
@@ -127,8 +127,8 @@ The manifests of the other tools are generated. Edit only `.claude-plugin/plugin
 A release is a commit that raises `version` in every `plugin.json`. After it is on the main branch:
 
 ```bash
-git tag v4.0.0 && git push origin v4.0.0      # the GitHub Action and the pre-commit hooks are used by this tag
-claude plugin tag --push                      # in each plugin folder; creates apei--v4.0.0 and so on
+git tag v4.0.1 && git push origin v4.0.1      # the GitHub Action and the pre-commit hooks are used by this tag
+claude plugin tag --push                      # in each plugin folder; creates apei--v4.0.1 and so on
 ```
 
 Without the first tag, every workflow that was copied from the README fails.

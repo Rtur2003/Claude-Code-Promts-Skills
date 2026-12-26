@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "apei",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Finds out whether AI-written work holds up: weakened tests, invented packages, dead hooks, and unproven 'done' claims. Includes safety hooks, four review agents, workflows, and a routed library of specialist prompts.",
   "author": { "name": "Rtur2003" },
   "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",

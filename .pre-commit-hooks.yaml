@@ -2,7 +2,7 @@
 #
 #   repos:
 #     - repo: https://github.com/Rtur2003/Claude-Code-Promts-Skills
-#       rev: v4.0.0
+#       rev: v4.0.1
 #       hooks:
 #         - id: diff-integrity
 #         - id: scan
