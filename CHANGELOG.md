@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-26
+
+### Fixed
+
+- `mutation-check` crashed on Windows in projects with installed dependencies, such as `node_modules`, when the account may not create symbolic links. That is the default without Developer Mode.
+
 ## [4.0.0] - 2026-12-24
 
 The library now covers whole fields, not only code review: nine new packs with 49 skills for testing, backend, web, infrastructure, data, office documents, research, building with Claude, and apps. It was built in two rounds. The second one started again from nothing: people-like walkthroughs in 19 roles, a hostile code review, a check of 454 written statements, and a new look at the competition. It led to 84 more changes, most of them in things the first round had just built.

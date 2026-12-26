@@ -132,7 +132,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Rtur2003/Claude-Code-Promts-Skills@v4.0.0
+      - uses: Rtur2003/Claude-Code-Promts-Skills@v4.0.1
         with:
           checks: diff-integrity dependency-check workflow-audit
 ```

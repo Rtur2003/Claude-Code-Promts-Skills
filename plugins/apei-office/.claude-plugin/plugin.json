@@ -2,7 +2,7 @@
   "name": "apei-office",
   "displayName": "APEI office: spreadsheets, reconciliation, contracts, slides, schedules",
   "description": "Checks office files for people who do not program: mistakes in Excel workbooks, two lists that should match, contracts with dead references or silent edits, slide decks that contradict themselves, and project plans that cannot work. Offline, with tested scripts.",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "author": { "name": "Rtur2003" },
   "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
   "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
