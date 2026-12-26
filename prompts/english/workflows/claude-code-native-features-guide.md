@@ -1,243 +1,149 @@
 # Claude Code Native Features Guide
 
-> **Plan Mode & Permissions** | **Checkpoints & Context** | **Surfaces & Commands**
+> **Permission Modes** | **Checkpoints & Context** | **Headless** | **Commands**
 
-**Use this when:** you need to know what a current Claude Code build can do — how to plan before editing, control permissions, rewind, run headless, manage context, or move a session between devices.
-**Skip to:** [Protocol](#protocol-drive) · [Plan mode](#plan-mode) · [Permission modes](#permission-modes) · [Sandboxing](#sandboxing) · [Checkpoints & rewind](#checkpoints--rewind) · [Context management](#context-management) · [Background & headless](#background-tasks--headless-mode) · [Sessions](#sessions--continuity) · [Output styles & statusline](#output-styles--statusline) · [Surfaces](#surfaces) · [Command surface](#command-surface) · [Remember](#remember)
+**Use this when:** you need to know what a current Claude Code build can do by itself, before you write a skill, hook, or script for it.
+**Skip to:** [Permissions](#permission-modes) · [Checkpoints and context](#checkpoints-and-context) · [Headless](#headless-mode) · [Commands](#commands-worth-knowing) · [New since October](#new-since-october-2026)
+
+Checked on 24 December 2026 against the [documentation](https://code.claude.com/docs/llms.txt) and the [changelog](https://code.claude.com/docs/en/changelog) up to 2.1.358.
 
 ## Role
 
-You use Claude Code's native features deliberately: plan before editing uncertain changes, keep permissions tight but unobtrusive, rewind instead of over-planning, keep context clean, and move work between terminal, desktop, web, and phone without re-explaining it.
+You use what is built in first. Model memory of Claude Code is out of date within weeks, so check a feature here or in the docs before you state it.
 
 ## Protocol: DRIVE
 
 ```
-D → DECIDE    — Plan mode for uncertain/multi-file changes; skip it for one-line diffs
-R → RESTRICT  — Set the permission mode and allowlist for the risk level
-I → ISOLATE   — Subagents for research; /clear between unrelated tasks
-V → VERIFY    — Give Claude a check it can run; /rewind if a risky try fails
-E → EXTEND    — Headless for CI; background tasks for long commands; teleport between devices
+D → DECIDE   — One-sentence diff: do it. Open approach: plan mode
+R → RESTRICT — Mode and rules that fit the risk
+I → ISOLATE  — Subagents for reading, /clear between tasks
+V → VERIFY   — A check Claude can run; /rewind when a try fails
+E → EXTEND   — Headless, scheduled, or cloud, when nobody has to watch
 ```
 
----
-
-## Plan mode
-
-Claude reads, explores, and writes a plan, but does not edit source.
-
-- Enter: `Shift+Tab` until the bar shows `⏸ plan mode on`, or `claude --permission-mode plan`, or `/plan` to prefix one prompt.
-- `Ctrl+G` opens the plan in your editor to edit it directly before Claude proceeds.
-- On approval you choose: use auto mode, manually approve edits, or keep planning.
-- Approving generates a session title.
-
-**Use plan mode when** the approach is uncertain, the change touches multiple files, or you are unfamiliar with the code. **Skip it** when you could describe the diff in one sentence.
-
-The four-phase workflow: **explore** (plan mode, read the relevant code) → **plan** (ask for a written plan) → **implement** (approve, let Claude code against the plan) → **commit** (descriptive message + PR).
-
----
+Effort, `ultrathink`, `/goal`, and plan mode in detail: [thinking and planning prompt](../agents/claude-code-modes-prompt.md).
 
 ## Permission modes
 
-| Mode | Config value | Runs without asking |
+| Mode | Value | Runs without asking |
 |---|---|---|
-| **Manual** | `default` | Reads only |
-| **Accept edits** | `acceptEdits` | Reads + file edits + common FS commands within the working dir |
-| **Plan** | `plan` | Reads + classifier-approved commands |
-| **Auto** | `auto` | Everything, with a background safety classifier |
-| **Don't ask** | `dontAsk` | Only pre-approved tools |
-| **Bypass** | `bypassPermissions` | Everything — isolated containers/VMs only |
+| Manual | `default` | Reads |
+| Accept edits | `acceptEdits` | Also edits and simple file commands in the working folders |
+| Plan | `plan` | Reads and commands the classifier approves |
+| Auto | `auto` | What the safety classifier lets through |
+| Don't ask | `dontAsk` | Only what is allowed in advance; the rest is denied |
+| Bypass | `bypassPermissions` | Everything. Containers only |
 
-- `Shift+Tab` cycles Manual → Accept edits → Plan, with Auto and Bypass slotted in where available.
-- **Auto is the built-in starting mode** for interactive terminal and VS Code sessions from v2.1.283, on every plan. `-p` and the Agent SDK start in Manual, where a call that needs approval is denied unless a rule, hook, or callback approves it.
-- **`"auto"` and `"bypassPermissions"` in project or local settings are ignored** — they must be in `~/.claude/settings.json` or managed settings.
+- **Auto is the starting mode** in the terminal and VS Code (2.1.283+). `-p` and the Agent SDK start in Manual, where a call that needs approval is denied unless a rule, hook, or callback allows it.
+- `auto` and `bypassPermissions` as `defaultMode` are ignored in project and local settings.
+- Deny rules hold in every mode.
 
-### How auto mode works
+Auto mode blocks by default, among others: `curl | bash`, sending private data elsewhere, production deploys and migrations, mass deletion in the cloud, granting access, force push, `git reset --hard`, `git clean -fd`, amending pushed commits, `terraform destroy`, printing live credentials, and pointing a git remote or API address to a third party. It allows local work, installing declared dependencies, and pushing to branches of the same repository. `claude auto-mode defaults` prints the full list.
 
-A separate classifier model reviews actions before they run and blocks anything that escalates beyond your request, targets unrecognized infrastructure, or looks driven by hostile content Claude read. It also screens inter-agent messages and critical-path removals (`rm -rf /`, `rm -rf ~`).
+It is a model's judgment, not a boundary. Rules that must hold go into deny rules or a [hook](../agents/hooks-automation-prompt.md).
 
-Blocked by default: `curl | bash`, sending sensitive data off-origin, production deploys/migrations, mass cloud-storage deletion, granting IAM/repo permissions, force push, `git reset --hard`, `git clean -fd`, `git stash drop`, amending pushed commits, `terraform/pulumi/cdk destroy`, writing to secret managers, toggling production feature flags, printing live credentials, writing to Claude Code's own transcripts, repointing API base URLs or git remotes to third-party hosts.
+### Sandbox
 
-Allowed: local file ops in the working dir, installing declared dependencies, reading `.env` and sending creds to the matching API, read-only HTTP, pushing to any branch of the repo you are working in.
+`/sandbox` isolates shell commands from the file system and network on macOS, Linux, and WSL2. File tools, hooks, mods, and local MCP servers run outside it. `sandbox.filesystem.ask` lists paths that ask first (2.1.354+). Run untrusted code in a container or VM; `--restricted` takes away code execution and `WebFetch` for a session that only reads.
 
-`claude auto-mode defaults` prints the full rule lists. The `/permissions` **Auto mode** tab views and edits classifier rules.
+## Checkpoints and context
 
-### Permission rules
-
-`/permissions` or `settings.json` `allow` / `deny` / `ask` arrays:
-
-```json
-{
-  "permissions": {
-    "allow": ["Bash(npm run test *)", "Bash(git commit *)", "Read(src/**)"],
-    "deny": ["Read(**/.env)", "Edit(migrations/**)"],
-    "ask": ["Bash(git push *)"]
-  }
-}
-```
-
-- **Deny rules block in every mode**, including `bypassPermissions`.
-- Allow rules have no effect in `bypassPermissions`.
-- Parameter matching: `Agent(model:opus)`, `Read(**/.env)`, `Skill(deploy *)`, `mcp__github`.
-- `/fewer-permission-prompts` scans your transcripts and proposes an allowlist.
-
----
-
-## Sandboxing
-
-`/sandbox` or `sandbox.enabled` — OS-level filesystem and network isolation on macOS / Linux / WSL2. It covers shell commands only: the Read, Edit, and Write tools, hooks, and local MCP servers run outside it. The docs state that it isn't a security boundary, so run untrusted code in a container or VM.
-
-`--restricted` (`CLAUDE_CODE_RESTRICTED=1`) removes code-execution tools and `WebFetch`, confines file tools to the working dir, refuses `bypassPermissions`, and ignores user/project/local settings.
-
----
-
-## Checkpoints & rewind
-
-- Every prompt that starts a turn creates a checkpoint. Snapshots exist for the 100 most recent ones and are deleted after about 30 days.
-- `/rewind` (alias `/undo`), or `Esc Esc` with an empty prompt, opens the menu: restore conversation only, code only, both, or **Summarize from here** / **Summarize up to here** (partial compaction).
-- Checkpoints are saved with the conversation — close the terminal, resume later, still rewind.
-- **Checkpoints only track changes made through Claude's file-editing tools.** Bash and external-process changes are not captured, and subagent edits usually aren't either. This is not a git replacement.
-
-Tell Claude to try something risky; if it fails, rewind and try another approach. That beats over-planning every move.
-
----
-
-## Context management
-
-The context window holds the whole conversation — every message, file read, and command output. Performance degrades as it fills.
-
-| Tool | Use |
+| Tool | Know this |
 |---|---|
-| `/clear` | Reset context between unrelated tasks. After two failed corrections on one issue, `/clear` and write a better prompt. |
-| `/compact <instructions>` | Controlled summarization: `/compact focus on the API changes` |
-| `/autocompact <size>` | Set when automatic compaction starts, such as `500k`. The default is about 400K on models with a native 1M window; `1M` restores the full window. |
-| `/rewind` → Summarize | Compact only part of the conversation |
-| `/btw <question>` | Ask a side question whose answer never enters history |
-| Subagents | Research and verification in a separate context that returns only a summary |
-| `/context all` | See everything that fills the window, item by item |
-| `/skill-doctor` | See what each skill costs in context and how often it is used |
-| CLAUDE.md compaction note | `When compacting, always preserve the list of modified files and test commands` |
+| `/rewind`, `Esc Esc` | Conversation, files, or both; or summarize from or up to a point. Snapshots of the last 100 checkpoints, for about 30 days |
+| What it misses | Files that only shell commands changed, and usually a subagent's edits. It does not replace git |
+| `/clear` | A new task. Also after two failed corrections, with a better prompt |
+| `/compact focus on <topic>` | The same task, shorter |
+| `/autocompact` | Compaction starts near 400K tokens on 1M models. `/autocompact 1M` moves it |
+| `/context all` | What fills the window, item by item |
+| `/btw <question>` | An answer that never enters the history |
 
-Project-root CLAUDE.md is re-read from disk and re-injected after `/compact`. Nested and path-scoped rules reload as matching files are touched. Conversation-only instructions are lost — add them to CLAUDE.md to persist.
+After compaction the root `CLAUDE.md` is read again; loaded skills return shortened, 5,000 tokens each; things you only said may be gone.
 
----
-
-## Background tasks & headless mode
-
-### Background tasks
-
-`Ctrl+B`, or pass `run_in_background` to a Bash call — the command runs async and returns a task ID immediately. Claude polls its output via `Monitor` and streams new lines into context. `/tasks` lists them. `/background` (`/bg`) detaches the whole session. `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` disables.
-
-### Headless / print mode
+## Headless mode
 
 ```bash
-claude -p "explain what this project does"
 claude -p "list all API endpoints" --output-format json
-claude -p "analyze this log" --output-format stream-json --verbose
-claude --permission-mode auto -p "fix all lint errors"
-tail -200 app.log | claude -p "flag any anomalies"
+claude -p "summarize CHANGES.md" --bare --tools "Read" --max-turns 5
+tail -200 app.log | claude -p "flag anomalies" --max-budget-usd 0.50
 ```
 
-- **`-p` skips the trust dialog:** hooks and MCP servers from the project's own files run, even in a folder you never trusted. Add `--bare` for a repository you don't control, and a read-only `--tools` list.
-- Creates a resumable session unless `--no-session-persistence`.
-- `json` returns one object with a `result` field; `stream-json` prints one object per line starting with an init event. `--json-schema '<schema>'` returns output that matches a schema.
-- `--allowedTools "Edit,Bash(git commit *)"` pre-approves tools; it does not remove the others. `--tools` limits which built-in tools exist, and `--disallowedTools` denies.
-- `--permission-prompts none` denies prompts nobody can answer. `--max-turns` and `--max-budget-usd` bound the run.
-- Use for CI, pre-commit hooks, and fan-out loops. See [multi-agent-orchestration-prompt](../agents/multi-agent-orchestration-prompt.md) for `/batch` and loop patterns.
+- **`-p` runs a repository's hooks and MCP servers without a trust question.** `--bare` leaves out hooks, skills, agents, MCP servers, memory, and `CLAUDE.md`. It needs `ANTHROPIC_API_KEY`; your subscription login is not used.
+- `--tools` limits which built-in tools exist. `--allowedTools` only approves in advance and removes nothing.
+- `--permission-prompts none` denies what nobody can answer. `--max-turns` and `--max-budget-usd` end the run.
+- `--json-schema '<schema>'` returns checked JSON. `stream-json` prints one event per line and needs `--verbose`.
+- `--no-session-persistence` leaves no session on disk.
 
----
+## Sessions and surfaces
 
-## Sessions & continuity
-
-| Command | Effect |
+| Need | Use |
 |---|---|
-| `claude --continue` | Resume the last session |
-| `claude --resume` | Pick from a list |
-| `/rename <name>` | Name a session; treat sessions like branches (`oauth-migration`) |
-| `/branch [name]` | Fork the conversation to try a different direction |
-| `/fork [prompt]` | Copy the conversation into a new background session; you keep working here |
-| `/subtask <task>` | Hand a side task to a background subagent that has the full conversation and reports back here |
-| `/cd <path>` | Move the session to a new working directory and keep the conversation |
-| `/add-dir <path>` | Grant file access to another directory |
-| `claude --teleport` | Pull a cloud session into this terminal |
-| `claude --cloud "<task>"` | Start a new cloud session on a task |
+| Continue | `claude --continue`, `claude --resume` |
+| Try another direction | `/branch` |
+| Copy into the background | `/fork`; `/background` sends this session there; `claude agents` lists them |
+| Another folder | `/cd`, `/add-dir`, `claude --worktree` |
+| Cloud | `claude --cloud "<task>"`, back with `claude --teleport`. Runs from the repository, so `~/.claude` skills and settings are missing there |
+| Phone or browser | `/remote-control` |
+| On a schedule | `/schedule` (cloud, a fresh session each time); `/loop` (this session, while it is open) |
+| In CI | [GitHub Actions](https://code.claude.com/docs/en/github-actions), `anthropics/claude-code-action` |
+| In your program | [Agent SDK](agent-sdk-guide.md) |
 
-`ANTHROPIC_DEFAULT_MODEL` sets the model new sessions start on.
+Skills that need a file from your machine fail in the cloud and in scheduled runs. Commit them to the repository.
 
+## Output styles
+
+`/output-style` picks one of Default, Proactive, Concise, Explanatory, Learning, or your own Markdown file in `.claude/output-styles/`:
+
+```markdown
+---
+name: evidence
+description: Every claim comes with the command that shows it
+keep-coding-instructions: true
 ---
 
-## Output styles & statusline
+Name the command and its result behind each claim. Say "not checked" where there is none.
+```
 
-- **Output styles** (`/output-style`, or the Output style row in `/config`): change how Claude formats responses. Built-in **Concise** leads with the result and skips preamble; work is just as thorough. **Proactive** favors autonomous behavior. Custom project and plugin styles are supported.
-- **Statusline** (`statusLine` in `settings.json`, or `/statusline`): an external script that emits the status line — model, cwd, context usage, cost. Recommended for tracking context continuously. `subagentStatusLine` for subagents.
+`keep-coding-instructions` is `false` unless you set it, and then Claude Code's own coding guidance is removed. Subagents don't see the style. The status line comes from `statusLine` in settings or `/statusline`; the setting for subagent rows was removed in 2.1.323.
 
----
+## Commands worth knowing
 
-## Cost control
-
-Agentic loops can spend far more than a single conversation. Guardrails:
-
-- Watch `/context` (fill level) and `/usage` (spend) on long runs.
-- Cap unattended runs: `--max-budget-usd`, `--max-turns`, a `/goal` that stops on a condition, a size guideline for dynamic workflows.
-- Test a fan-out on one directory before the whole repo.
-- A `Stop` hook that logs session token cost to CSV makes spend visible over time.
-- Pin `effortLevel` in settings so a product-side default change doesn't silently move it.
-
-Pick model and effort first: [model-selection-guide](model-selection-guide.md).
-
----
-
-## Surfaces
-
-| Surface | Use |
+| Job | Commands |
 |---|---|
-| **Terminal** | The full CLI; daily interactive use |
-| **VS Code / JetBrains** | Inline diffs, `@`-mentions, plan review; model + effort in the footer |
-| **Desktop app** | Parallel sessions each in a worktree, visual diffs, scheduled tasks, an iOS Simulator pane, a built-in browser |
-| **Claude Code on the web** (`claude.ai/code`) | Cloud sessions on Anthropic infra; long tasks you check back on; repos you don't have locally |
-| **Mobile** (Claude app) | Start, monitor, steer tasks from a phone |
-| **Remote Control** | Continue a local session from a phone or browser |
-| **Claude Tag** (Slack; Team and Enterprise) | `@Claude` in a channel; replaces the retired Claude Code in Slack |
-| **Chrome** | Debug live web apps; automate form filling |
-| **GitHub Actions** (`anthropics/claude-code-action`) | PR review, issue triage, `@claude` mentions in CI |
-| **Cloud scheduled tasks** (formerly routines) | Scheduled cloud agents (`/schedule`); each run is a fresh remote session |
-| **Agent SDK** | Claude Code as a library — see [agent-sdk-guide](agent-sdk-guide.md) |
+| Quality | `/code-review [level] [PR] [--fix]`, `/code-review ultra` (cloud, several agents), `/eval-builder` (does the review catch your past bugs?), `/security-review`, `/simplify`, `/verify` and `/run` (start the app and look), `/diff` |
+| Large work | `/batch`, `/goal`, `/subtask`, `/workflows`, `/deep-research` |
+| Pull requests | `/ship`, `/steward` (watches a pull request), `/autofix-pr` |
+| Setup | `/init`, `/memory`, `/permissions`, `/hooks`, `/mcp`, `/plugin`, `/config key=value`, `/import` (from Codex, Gemini CLI, Cursor) |
+| Health | `/doctor`, `/doctor prompt-audit`, `/skill-doctor`, `/status`, `/debug` |
+| Cost | `/usage`, `/context`, `/insights` |
+| API work | `/claude-api`, with `migrate`, `prompt-audit`, `harness-audit`, `cost-optimize` |
 
-Every surface shares the same engine, so the CLAUDE.md, settings, and `.mcp.json` you commit apply on each of them. User-level files stay on your machine.
+`/code-review`, `/security-review`, and `/doctor` use a model. The skills in this repository (`diff-integrity`, `setup-audit`, `skill-audit`, and others) are scripts with exit codes, so they also work in CI.
 
-For how Claude Code compares to Cursor, Codex, Aider, and Cline — and how to make one config serve all of them via `AGENTS.md` — see [reference-resources.md](reference-resources.md).
+### Review: tune it, then measure it
 
----
+- **`REVIEW.md`** in the repository root holds rules for reviews only: what counts as important, which paths to skip, what to check. `/code-review` follows the copy on the remote's default branch (2.1.333+), and so does the managed [Code Review](https://code.claude.com/docs/en/code-review-customize). Subfolders can have their own. The managed service leaves out what a compiler or type checker finds (since 18 December 2026), so run those yourself; `prove-done` does.
+- On Fable and on Opus from 5.5, `/code-review` below `max` hides nits and bugs that were there before. `--include-nits` and `--include-pre-existing` show them. `--stack` reviews a branch with those it is stacked on (2.1.352+).
+- **[`/eval-builder`](https://code.claude.com/docs/en/eval-builder)** (public beta, claude.ai subscription, telemetry on) runs `/code-review` on old pull requests that introduced a bug and on healthy ones, and reports bugs caught and comments per healthy pull request. Aim for 20 of each before you trust a change to `REVIEW.md`. The runs count toward your usage.
+- **Two official security plugins.** [`security-guidance`](https://code.claude.com/docs/en/security-guidance) reviews what Claude writes in the same session; [`claude-security`](https://code.claude.com/docs/en/claude-security) scans a repository or a diff with several agents and drafts patches. Install with `/plugin install <name>@claude-plugins-official`. They overlap with our `security-reviewer` agent, which reads one change once and writes nothing. If you have them, you don't need ours.
 
-## Command surface
+## New since October 2026
 
-Grouped. Bundled skills marked **[S]**.
-
-**Session & context:** `/clear` `/resume` `/branch` `/fork` `/compact` `/autocompact` `/context` `/export` `/rewind` `/btw` `/cd` `/add-dir`
-
-**Model & performance:** `/model` `/effort` `/fast` (`/advisor` is deprecated and turns off starting in January 2027)
-
-**Quality:** `/code-review` **[S]** (`--fix`, `--comment`, `ultra`) `/security-review` `/verify` **[S]** `/run` **[S]** `/debug` **[S]** `/simplify` **[S]**
-
-**Parallel & workflows:** `/batch` **[S]** `/background` `/tasks` `/loop` **[S]** `/deep-research` `/goal` `/subtask` `/workflows` `/schedule`
-
-**Setup & config:** `/init` `/memory` `/mcp` `/permissions` `/hooks` `/skills` `/skill-doctor` `/reload-skills` `/plugin` `/config` `/doctor` **[S]** `/statusline` `/output-style` `/theme` `/keybindings`
-
-**Usage:** `/usage` (alias `/cost`) `/status` `/insights`
-
-**Cross-device:** `/remote-control` `/teleport` `/desktop` `/mobile` `/list-agents` `/autofix-pr`
-
-**Reference:** `/claude-api` **[S]** `/help` `/powerup` `/import` (from Codex, Gemini CLI, or Cursor)
-
-Custom commands: `.claude/commands/*.md` (flat) or `.claude/skills/<name>/SKILL.md` (directory). Both support `$ARGUMENTS`, `$0`/`$1`, named `arguments:`, `` !`cmd` `` injection, `@file` refs. See [agent-skills-prompt](../agents/agent-skills-prompt.md).
-
----
+| Version, date | Change |
+|---|---|
+| 2.1.355 to 2.1.358, 22 to 24 Dec | Fixes; on Windows, auto mode checks an `rm` whose target is not written out |
+| 2.1.354, 21 Dec | Opus 5.6 and Sonnet 5.6 are the defaults; files to and from connectors; `sandbox.filesystem.ask`; `/goal` takes 8,000 characters; a warning when `MEMORY.md` is over its load limit |
+| 2.1.353, 18 Dec | Skills from MCP servers are generally available; auto mode shows Claude your deny rules, so it runs into them less often |
+| 2.1.352 | `/code-review --stack`; deny and ask rules on one parameter of an MCP tool, `mcp__github__create_pull_request(repo:acme*)`; `sandbox.network.allowLocalPorts` (macOS); `pluginRedirects` for admins |
+| 2.1.349 | A project's `enabledPlugins` no longer loads plugins nobody installed; 64 subagents at once; [events from MCP servers](https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server) (opt-in beta on Pro, Max, Ultra); a built-in Claude Platform plugin that searches the API docs |
+| 2.1.348 | `MEMORY.md` is no longer presented to Claude as instructions to follow exactly |
+| 2.1.347 | `/eval-builder`. Allow rules such as `Bash(rm *)` no longer cover the command when `xargs` runs it |
+| 2.1.345, 10 Dec | Auto mode ignores approvals from skill and agent hooks; workflows can be resumed |
+| 2.1.332, 25 Nov | `PreSkillShellCommand` hook |
+| 2.1.331 | `optionalDependencies` for plugins |
+| 2.1.323, 12 Nov | `engines` in the plugin manifest; the plugin setting `agent` is deprecated |
+| 2.1.287, 1 Oct | [Mods](../agents/claude-code-plugins-prompt.md#mods): plugins that change the interface, not sandboxed |
 
 ## Remember
 
-> **Plan mode for uncertain changes, `/clear` between tasks, `/rewind` instead of over-planning, and always give Claude a check it can run.**
-
-Priorities:
-1. Match the permission mode to the risk, then allowlist the safe commands so you stop clicking
-2. Keep context clean — subagents for research, `/clear` between unrelated work
-3. Give Claude verification (tests, build, screenshot); review its evidence, not just its claim
-4. Move work between surfaces instead of re-explaining it
+> **Look for the built-in feature first, give Claude a check it can run, and put rules that must hold outside the prompt.**

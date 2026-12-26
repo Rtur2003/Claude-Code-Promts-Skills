@@ -1,73 +1,38 @@
 # Prompt Review Checklist
 
-Use this checklist for periodic prompt quality reviews.
+> **The Script Counts** | **You Judge** | **A Reason for Every Line**
 
----
+For a new or changed prompt or guide. The structure itself is defined in [AGENTS.md](../../../AGENTS.md#prompt-structure-standards).
 
-## Review Cadence
+## 1. Let the scripts go first
 
-- Monthly: review recently edited prompts
-- Quarterly: review all active prompts in `prompts/english/agents/`
+```bash
+python3 .claude/skills/prompt-audit/scripts/audit.py prompts/english/<folder>/<file>.md
+python3 skills/doc-link-audit/scripts/check_links.py . --orphans --strict
+python3 evals/run_routing_eval.py
+npx markdownlint-cli2 "prompts/english/**/*.md"
+```
 
----
+They cover sections, navigation, index entries, retired models, filler phrases, links, and Markdown. Don't check these by hand.
 
-## Mandatory Structure Check
+## 2. What only a reader can judge
 
-- [ ] `## Role` exists (one or two sentences)
-- [ ] A protocol section exists — `## Protocol: <ACRONYM>` or `## <Name> Protocol` — mapping to the phases
-- [ ] Phase sections exist (`## Phase 1: …`, `## Phase 2: …`, or a single `## Phases`) with actionable `- [ ]` checklists or step lists
-- [ ] `## Remember` exists and is the final section
-- [ ] Agent prompts: a `**Use this when:**` line and a `**Skip to:**` anchor list under the subtitle, anchors resolving to real headings
-- [ ] There is a row for this prompt in `.claude/skills/find-prompt/SKILL.md`
-- [ ] No stale versions or Claude model IDs stated from memory (see the Currency Rule in CONTRIBUTING.md)
+- [ ] **Would a current model do this without the prompt?** Delete what it would. This removes more than all other points together.
+- [ ] **Every choice has a default** and says when to choose otherwise. "It depends" is not a choice.
+- [ ] **Every fact that can expire** (version, price, date, limit) has a source and the date of the check.
+- [ ] **Every number was measured or has a source.** Invented sample numbers are marked where they stand, not only at the top.
+- [ ] **The code was run**, or the page says that it was not.
+- [ ] **Commands** exist in the current version of the tool, and work without a person at the keyboard.
+- [ ] **Each piece of advice ends in a decision, a tool, or a check.** Not "improve performance", but "run `EXPLAIN (ANALYZE)` and look for `loops=`".
+- [ ] **It does not contradict** the Agent System prompt or a neighbor in the same field.
+- [ ] **It names the check skill** that does the mechanical part.
 
----
-
-## No Vague Advice Check
-
-For each recommendation in the prompt:
-
-- [ ] Ends with a concrete decision, or
-- [ ] Names a concrete tool, or
-- [ ] Includes a concrete validation step
-
-Fail the review if a recommendation is generic without an action.
-
----
-
-## Outcome & Clarity Check
-
-- [ ] Prompt scope is explicit (what it should and should not do)
-- [ ] Steps are ordered and executable
-- [ ] Success criteria are measurable
-- [ ] Internal links resolve
-
----
-
-## Review Result Template
+## 3. The result
 
 ```markdown
-## Prompt Review Result
-
-**Prompt**: `<path>`
-**Decision**: keep / update / merge / archive
-
-### Structure
-- Use this when / Skip to header: pass/fail
-- Role: pass/fail
-- Protocol: pass/fail
-- Phase sections: pass/fail
-- Remember final: pass/fail
-
-### Currency
-- No stale versions or model IDs: pass/fail
-- Notes:
-
-### No Vague Advice
-- Pass/Fail
-- Notes:
-
-### Required Actions
-1. ...
-2. ...
+**File:** prompts/english/…
+**Decision:** keep / change / merge / archive
+**Checked at the source:** … (date)
+**Not checked:** …
+**Compared with and without on:** <task, result>, or "not done"
 ```

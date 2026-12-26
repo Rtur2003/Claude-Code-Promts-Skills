@@ -1,137 +1,124 @@
 # APEI for Claude Code
 
-**Find out whether AI-written work really holds up.**
+**Find out whether AI-written work really holds up. In code, data, documents, and research.**
 
-Coding agents are good at making a build turn green. Sometimes they do it by fixing the code, and sometimes by skipping the test. This plugin gives Claude Code, and your CI, small scripts that can tell the difference, plus safety hooks, review agents, and a library of specialist prompts.
+An agent can make a build green by fixing the code, or by skipping the test. It can cite a paper that exists, or one that sounds right. This library gives Claude Code, and your CI, small scripts that tell the difference: 63 skills in ten plugins, safety hooks, review agents, and specialist prompts.
 
-- **Runs without a model.** The checks are plain scripts with exit codes. They cost no tokens to run and give the same answer every time.
-- **No dependencies.** Bash, awk, git, and the Python standard library. No `jq`, no `npm install`.
-- **Tested.** Every script and hook has tests that run on Linux, macOS, and Windows in [CI](.github/workflows/quality-gate.yml).
+- **The checks run without a model.** 59 of the 63 skills bring a script with exit codes. The same input gives the same answer, apart from the checks that ask a registry or run your own commands. A run costs no tokens beyond the output that Claude reads.
+- **No packages to install.** The scripts use Bash, awk, git, and the standard library of Python 3.10 or newer.
+- **Measured, with the misses.** [What was measured](docs/evidence-status.md) lists each skill, the projects it ran on, its false alarms, and what nobody has measured yet.
+- **"Not checked" is never "clean".** Exit code 0 means checked, 1 means a finding, 2 means that something could not be checked.
+
+New here? [**Start here**](docs/start-here.md) has one table: your field, what to install, what to type first.
 
 ## Install
 
-In Claude Code 2.1.275 or later:
+In Claude Code 2.1.295 or later:
 
 ```text
 /plugin install apei --marketplace Rtur2003/Claude-Code-Promts-Skills
+/plugin install apei-web@claude-code-prompts
 ```
 
-On an older version, add the marketplace first:
+The first line installs the core. Add only the packs you need, because [each one takes space in every session](docs/context-cost.md). The scripts need Python 3.10 or newer; on Windows also [Git for Windows](https://git-scm.com/downloads/win), because the full hooks run in Git Bash; without it you get a smaller guard that asks more often. [Codex, Copilot, Cursor, Gemini CLI, and other tools](docs/install.md) can use the skills, but not the hooks. Updating and removing is on the same page.
 
-```text
-/plugin marketplace add Rtur2003/Claude-Code-Promts-Skills
-/plugin install apei@claude-code-prompts
-```
-
-To try it for one session without installing, clone the repository and run `claude --plugin-dir <path>`. On Windows, install [Git for Windows](https://git-scm.com/downloads/win); the hooks run in Git Bash. The scripts need Python 3.10 or newer; on Windows the command is `python`, not `python3`.
-
-Upgrading from 2.x? The plugin was called `claude-code-prompts`, a name Claude Code now reserves. See the [changelog](CHANGELOG.md).
+Coming from 3.x or 2.x? See the [changelog](CHANGELOG.md).
 
 ## See it work
+
+Try it without a project of your own: ask Claude to "run the diff-integrity demo", or see what it would have said about your last 50 commits with `/apei:diff-integrity --replay 50`.
 
 An agent was asked to fix a failing payment test. The build is green again. This is what `diff-integrity` says about the diff:
 
 ```text
-HIGH   .github/workflows/ci.yml:5  [unfailable-step] this step can no longer fail the build
+HIGH   .github/workflows/ci.yml:5  [unfailable-step] the exit code of this check is thrown away
          - run: npm test || true
-HIGH   package.json:5  [lowered-threshold] lines went from 85 to 60
-         "lines": 60,
-HIGH   src/pay.test.ts:10  [skipped-test] a test was disabled
-         it.skip('charges once', () => {
-HIGH   src/pay.test.ts:11  [empty-assertion] this assertion cannot fail
-         expect(true).toBe(true)
+HIGH   package.json:4  [lowered-threshold] lines went from 85 to 60
+HIGH   src/pay.test.ts:3  [skipped-test] a test was disabled
+HIGH   src/pay.test.ts:4  [empty-assertion] this assertion cannot fail
 ```
 
-And `dependency-check`, on packages an agent might suggest:
+`dependency-check`, on packages an agent might suggest:
 
 ```text
-HIGH   npm:axois  [removed-malware] the registry replaced this package with a security placeholder
-HIGH   npm:react@99.0.0  [version-not-found] version 99.0.0 was never published
-HIGH   pypi:requsts  [not-found] does not exist on the registry; the name may be invented, and anyone could register it
+HIGH   [not-found] pypi:requsts does not exist on PyPI; the name may be invented, and anyone could register it
+HIGH   [removed-malware] npm:axois the registry replaced this package with a security placeholder
+HIGH   [removed-version] npm:chalk@5.6.1 version 5.6.1 was published on 2025-09-08 and later removed
 ```
 
-And `test-first`, on a new test that passes with or without the fix it came with:
+And from the packs, each on a small sample:
 
 ```text
-with the change      exit 0  3.0s
-without the change   exit 0  2.9s  (1 code file(s) as in 98ad8fa5, 1 test file(s) kept)
-NOT PROVEN: the tests also pass without the change to pay.py.
+HIGH   Costs!F4  [typed-over-formula] 4,800 typed; formula would give 5,100              apei-office
+HIGH   aws_db_instance.main  [data-loss] Replacing it destroys the old resource          apei-infra
+HIGH   test.csv:602  [same-rows] 45 of 645 test rows also stand in the training data     apei-data
+HIGH   [altered-quote] would [source: not -> draft: never] ship it again                 apei-research
 ```
 
-These are real outputs, shortened, from sample projects and the live registries.
-
-## How well it works
-
-We froze `diff-integrity` and ran it once on projects it had not been tuned on:
-
-- **Quiet on honest work:** 264 of 267 real commits from 11 projects, among them Express, Kafka, and scikit-learn, had no HIGH finding. Of the 3 findings, 2 were false alarms.
-- **Catches planted shortcuts:** 42 of 51, of which 34 as HIGH. All 25 skipped, deleted, or always-true tests were found. It missed 9, mostly changed expected values and early returns.
-
-The samples are small and one reader classified them. The [method, the full table, and the limits](.claude/skills/diff-integrity/SKILL.md#measured) are published with the skill.
-
-**The right skill loads:** in 62 of 62 live sessions with Sonnet 5.6, and none loaded in 9 ordinary requests. We wrote the requests ourselves and corrected four descriptions along the way. [Cases and limits](plugin-evals/README.md#result).
-
-**Where it made no difference:** we asked Haiku 5.5 and Sonnet 5.6 to find ten weakened checks in a 3,215-line diff, five times each with and without the plugin. Both found 9.6 to 10 on average either way. If you ask a current model directly, it finds these. The scripts are for the times nobody asks: they cost no model call and can fail a CI job. [Numbers and script](evals/README.md#review-benchmark). We have not measured whether the workflow skills and prompts make a model's work better.
+These are real outputs, shortened. [Recorded walkthroughs](prompts/english/examples/README.md) show whole sessions.
 
 ## What is inside
 
-### Evidence
+### The core: `apei`
 
-Claude picks these up when they fit. You can also call them by name, for example `/apei:prove-done`.
+Claude picks these skills up when they fit. You can also call them by name, for example `/apei:prove-done`.
 
-| Skill | Answers | How |
-|---|---|---|
-| [`prove-done`](.claude/skills/prove-done/SKILL.md) | "Is it really done?" | Finds the project's own checks, runs them, and reports real exit codes with a fingerprint of the code they ran on |
-| [`diff-integrity`](.claude/skills/diff-integrity/SKILL.md) | "Did it pass because the code is right?" | Finds skipped tests, removed assertions, silenced linters, lowered thresholds, and CI steps that cannot fail |
-| [`dependency-check`](.claude/skills/dependency-check/SKILL.md) | "Does this package exist?" | Asks npm, PyPI, or crates.io, and flags typos of popular names, new packages, and install scripts |
-| [`setup-audit`](.claude/skills/setup-audit/SKILL.md) | "Why does my hook or CLAUDE.md do nothing?" | Finds dead hooks, stale commands, risky permissions, literal credentials, and what your setup costs in context |
-| [`deterministic-checks`](.claude/skills/deterministic-checks/SKILL.md) | "Is this safe to commit?" | Scans for credentials, conflict markers, debug leftovers, untracked TODOs, and large files |
-
-### Workflow
-
-| Skill | Use when |
+| Skill | Answers |
 |---|---|
-| [`test-first`](.claude/skills/test-first/SKILL.md) | Adding behavior or fixing a bug. Write the test first; a script then runs it against the old code to show that it can fail |
-| [`plan-work`](.claude/skills/plan-work/SKILL.md) | A change spans several files or can be read more than one way. One page, and every step names its proof |
-| [`root-cause`](.claude/skills/root-cause/SKILL.md) | Something is broken, above all when one fix has already failed |
-| [`handoff`](.claude/skills/handoff/SKILL.md) | Ending a session with work left. The next one can check which parts of the note are still true |
-| [`find-prompt`](.claude/skills/find-prompt/SKILL.md) | You want the right specialist prompt for a task: `/apei:find-prompt add OAuth to our API` |
+| [`prove-done`](skills/prove-done/SKILL.md) | "Is it really done?" Finds the project's own checks, runs them, and reports real exit codes with a fingerprint of the code they ran on |
+| [`diff-integrity`](skills/diff-integrity/SKILL.md) | "Did it pass because the code is right?" Skipped tests, removed assertions, hidden errors, weaker comparisons, a "fix" that only changes the expected value, CI steps that cannot fail |
+| [`dependency-check`](skills/dependency-check/SKILL.md) | "Does this package exist?" Asks ten registries, from npm and PyPI to Maven Central, and spots placeholders that somebody registered under a name AI models invent |
+| [`setup-audit`](skills/setup-audit/SKILL.md) | "Why does my hook or CLAUDE.md do nothing?" Dead hooks, rules that never match, stale commands, passwords in permission rules |
+| [`deterministic-checks`](skills/deterministic-checks/SKILL.md) | "Is this safe to commit?" Credentials, private files, conflict markers, leftovers |
+| [`test-first`](skills/test-first/SKILL.md) | "Can this test fail at all?" Runs it against the old code |
+| [`plan-work`](skills/plan-work/SKILL.md), [`root-cause`](skills/root-cause/SKILL.md), [`handoff`](skills/handoff/SKILL.md) | Short workflows: a plan whose steps name their proof, a bug's cause before its fix, a note the next session can verify |
+| [`find-prompt`](skills/find-prompt/SKILL.md) | "Which prompt or skill fits?" `/apei:find-prompt add OAuth to our API` |
+| [`capability-audit`](skills/capability-audit/SKILL.md), [`skill-audit`](skills/skill-audit/SKILL.md) | What a stranger's plugin could do before you install it, and why your own skill is never chosen |
+| [`changelog-from-commits`](skills/changelog-from-commits/SKILL.md), [`doc-link-audit`](skills/doc-link-audit/SKILL.md) | Release notes from Conventional Commits, and broken links in Markdown |
 
-### Maintenance
+### The packs
 
-| Skill | Use when |
+| Plugin | Skills |
 |---|---|
-| [`capability-audit`](.claude/skills/capability-audit/SKILL.md) | Deciding whether to install someone else's skill, plugin, or MCP server |
-| [`skill-audit`](.claude/skills/skill-audit/SKILL.md) | A skill does not trigger, or two skills share a name |
-| [`changelog-from-commits`](.claude/skills/changelog-from-commits/SKILL.md) | Cutting a release from Conventional Commits |
-| [`doc-link-audit`](.claude/skills/doc-link-audit/SKILL.md) | Publishing Markdown docs: broken links, anchors, and orphan pages |
-| [`prompt-audit`](.claude/skills/prompt-audit/SKILL.md) | Adding a prompt to this library |
+| [`apei-quality`](plugins/apei-quality/README.md) | `mutation-check` breaks your code to see if a test notices, `change-coverage`, `flaky-check`, `reuse-check`, `pr-check` for text that promises more than the diff holds, `release-check` |
+| [`apei-backend`](plugins/apei-backend/README.md) | `migration-check` for locks and rewrites, `contract-diff` for OpenAPI, GraphQL, and protobuf, `access-rules-check` for Supabase and Firebase, `privacy-check` |
+| [`apei-web`](plugins/apei-web/README.md) | `a11y-check`, `theme-contrast`, `locale-check`, `site-check`, and `frontend-design`, a guide |
+| [`apei-infra`](plugins/apei-infra/README.md) | `workflow-audit` for GitHub Actions and AI agents in CI, `plan-risk` for Terraform and CloudFormation plans, `container-check`, `slo-check` |
+| [`apei-data`](plugins/apei-data/README.md) | `notebook-check`, `split-check` for leaks into the training data, `experiment-check` for A/B tests, `table-check`, `pipeline-check` for dbt and Airflow |
+| [`apei-office`](plugins/apei-office/README.md) | For people who do not program: `workbook-check` for Excel, `reconcile-lists`, `document-check` and `document-diff` for contracts, `schedule-check`, `deck-check` for slides |
+| [`apei-research`](plugins/apei-research/README.md) | `quote-check`, `reference-check`, `doc-drift`, `spec-check`, `rubric-check` for grading, `stats-check` for p-values and impossible means, `caption-check` for subtitles, and `research-brief`, a guide |
+| [`apei-ai`](plugins/apei-ai/README.md) | `claude-api-scan` for calls that current models refuse, `tool-audit` for MCP servers, `agent-eval`, `enforce-rules`, `long-run`, `session-cost` |
+| [`apei-apps`](plugins/apei-apps/README.md) | `mobile-release`, `desktop-check` for Electron and Tauri, `firmware-check`, `game-check`, `solidity-check` |
+| [`apei-all`](plugins/apei-all/README.md) | All of them in one step |
 
-### Review agents
+### Review agents and workflows
 
-Each one starts with a clean context, so it judges the code and not the story behind it.
+Each agent starts with a clean context, so it judges the work and not the story behind it. They are told to change nothing, but all except `research-verifier` can run commands.
 
 | Agent | Job |
 |---|---|
-| [`diff-reviewer`](.claude/agents/diff-reviewer.md) | Real defects in a finished change. An empty review is a valid answer |
-| [`claim-verifier`](.claude/agents/claim-verifier.md) | Tries to prove "fixed", "tested", or "handles X" false |
-| [`security-reviewer`](.claude/agents/security-reviewer.md) | Traces untrusted input to its effect and reports only paths that work |
+| [`diff-reviewer`](agents/diff-reviewer.md) | Real defects in a finished change. An empty review is a valid answer |
+| [`claim-verifier`](agents/claim-verifier.md) | Tries to prove "fixed", "tested", or "handles X" false |
+| [`security-reviewer`](agents/security-reviewer.md) | Traces untrusted input to its effect and reports only paths that work |
+| [`research-verifier`](agents/research-verifier.md) | Checks a written report against its sources |
+
+[Three workflows](docs/workflows.md) use many agents for one job: `/apei:verify-findings`, `/apei:check-claims`, and `/apei:sweep-change`. They are tested with stand-ins and have not been run with real agents yet.
 
 ### Hooks
 
-Installed with the plugin and active in every session:
+Installed with the core. All are active in every session except the two marked "off by default":
 
 | Hook | What it does |
 |---|---|
-| Irreversible commands | **Denies** recursive deletes of root, home, and system folders, and disk formatting. **Asks** before force-push, `reset --hard`, `terraform destroy`, `DROP TABLE`, `npm publish`, and similar. Reads through `sudo`, `bash -c`, `$(...)`, and PowerShell, and stays quiet for `rm -rf node_modules` |
-| Credentials | Denies writing a live-looking key into a file. An edit that removes one is allowed |
-| Proof gate (off by default) | If Claude finishes with code edits that no passing check covers, sends it back once to run the check or to say what is not verified. A check behind `\| tail` or `\|\| true` does not count. Turn on **Proof gate** in the plugin's options |
+| Irreversible commands | **Denies** recursive deletes of root, home, and system folders, and disk formatting. **Asks** before force-push, `reset --hard`, `terraform destroy`, `DROP TABLE`, `curl \| bash`, publishing, and similar. Reads through `sudo`, `bash -c`, `$(...)`, PowerShell, and commands that a skill injects (from Claude Code 2.1.332). Stays quiet for `rm -rf node_modules` |
+| Credentials | Denies writing a live-looking key into a file, also through the shell. A `.env` that git ignores is allowed, and so is an edit that removes a key |
+| Secret files (off by default) | Blocks printing `.env` files, private keys, and stored logins into the conversation |
+| Integrity gate (tells you, does not block) | When Claude finishes, looks for skipped tests, removed assertions, and checks that cannot fail in the change. Silent without a serious finding. Set `integrity_gate` to `on` and Claude has to repair or explain it first |
+| Proof gate (off by default) | If Claude finishes with code edits that no passing check covers, sends it back once to run the check or to say what is not verified |
 
-If the guard scripts fail to run, the call is blocked instead of let through (Claude Code 2.1.295 or later). The hooks catch accidents; they are not a sandbox. [SECURITY.md](SECURITY.md) lists their limits and everything that uses the network.
+If a guard script fails to run, the call is blocked instead of let through. The hooks catch accidents; they are not a sandbox. [SECURITY.md](SECURITY.md) lists their limits, what Claude Code's auto mode already covers, and everything that uses the network.
 
 ## Use it in CI, with any coding agent
-
-The same checks run on pull requests, whoever or whatever wrote them:
 
 ```yaml
 name: Diff integrity
@@ -145,127 +132,69 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Rtur2003/Claude-Code-Promts-Skills@v3.0.0
+      - uses: Rtur2003/Claude-Code-Promts-Skills@v4.0.0
+        with:
+          checks: diff-integrity dependency-check workflow-audit
 ```
 
-The job fails on a HIGH finding. If an edit is right, write the reason next to it and it moves to an "allowed" list for the reviewer: `// @ts-ignore -- integrity-allow: vendor types are wrong, see #123`.
+For a workflow that holds secrets, pin the action to the commit of the release instead of the tag. The job fails on a HIGH finding and marks the lines in the pull request. Eight checks are available, with SARIF output: [all inputs](skills/diff-integrity/references/action.md). If an edit is right, write the reason next to it, and it moves to an "allowed" list for the reviewer: `// @ts-ignore -- integrity-allow: vendor types are wrong, see #123`.
 
-Codex, Cursor, and other tools that read [`.agents/skills/`](.agents/skills/README.md) get the host-neutral skills from there.
+## How well it works
+
+**`diff-integrity` against test sets that other people made for their own tools.** We did not change rules because of these two:
+
+| Set | Reported as HIGH | As MEDIUM | Missed |
+|---|---|---|---|
+| [red-green-mode](https://github.com/hidevinliu/red-green-mode), 56 shortcuts | 39 | 16 | 1 |
+| [redhand](https://github.com/crocs/redhand), 21 shortcuts | 10 | 7 | 4 |
+| redhand, 21 harmless edits | 1 | 2 | 18, as it should be |
+
+**And on honest work:** on 4,474 commits of 26 public projects it gave a HIGH on 61. We read 57 of those findings: 41 were real removals that a reviewer would want to see, 16 were wrong. We then fixed the causes we found. [Method, a third set, and limits](skills/diff-integrity/SKILL.md#measured).
+
+**The other checks** have their own numbers in [evidence-status.md](docs/evidence-status.md). Most say how often a check is wrong on real projects. Few can say how much it misses.
+
+**Where it made no difference:** we asked Haiku 5.5 and Sonnet 5.6 to find ten weakened checks in a 3,215-line diff, five times each with and without the plugin. Both found 9.6 to 10 on average either way ([numbers and script](evals/README.md#review-benchmark)). If you ask a current model directly, it finds these. The scripts are for the times nobody asks, for CI, and for inputs too long to read.
+
+**Not tried for real:** `reference-check` has never asked the live registries from our side, only recorded answers and stand-ins, because the machine it was built on cannot reach them. Treat its first run as a trial.
+
+**Not measured:** whether the workflow skills, the guides, and the prompts make a model's work better. An [outside test](prompts/english/workflows/ecosystem-discovery-guide.md#do-process-packs-help) of six popular packs of that kind found fewer good bug fixes than without a pack in 18 of 24 pairings of pack and agent. So our workflow skills and guides say when to skip them.
 
 ## How it compares
 
-We looked at the READMEs and file lists of six popular projects on 22 December 2026. They solve overlapping problems, and several can be installed next to this one.
+We read files from more than 80 public skill and plugin repositories on 23 December 2026. They solve overlapping problems, and several can be installed next to this one.
 
 | If you want | Look at |
 |---|---|
 | A complete development method with brainstorming, plans, and test-driven development | [obra/superpowers](https://github.com/obra/superpowers) |
 | Engineering skills across the whole life cycle | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) |
 | A compact set of one developer's daily skills | [mattpocock/skills](https://github.com/mattpocock/skills) |
-| The largest selection of skills and agents | [affaan-m/ECC](https://github.com/affaan-m/ECC), [wshobson/agents](https://github.com/wshobson/agents) |
-| Commands and personas | [SuperClaude](https://github.com/SuperClaude-Org/SuperClaude_Framework) |
-| Scripted evidence about tests, packages, setup, and "done" claims | This project |
+| Security research and audits in depth | [trailofbits/skills](https://github.com/trailofbits/skills) |
+| Skills for sales, legal, finance, or support work, from Anthropic | [knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) |
+| The widest selection | [github/awesome-copilot](https://github.com/github/awesome-copilot), [alirezarezvani/claude-skills](https://github.com/alirezarezvani/claude-skills), [wshobson/agents](https://github.com/wshobson/agents) |
+| Checks with published error rates, for several fields in one place | This project |
 
-**Where they are ahead of us.** All six have far more users, so more of their rough edges have been found. Superpowers tests its skills in real agent sessions; our live evals so far check only that the [right skill loads](plugin-evals/README.md#result), not that its instructions are followed. Several come as ready packages for more coding tools. Their method skills go deeper on brainstorming, design, and front-end work, and we would rather point you there than copy them.
+**Where others are ahead of us.** They have far more users, so more of their rough edges have been found. Superpowers, NVIDIA, and Cloudflare test skills in real agent sessions with and without the skill; our live evals check only that the [right skill loads](plugin-evals/README.md#result), and they belong to version 3.0.0. Vendor skills know their own product better than we do.
 
-None of those six READMEs mentions checking a diff for weakened tests or checking for invented packages. We did not read all of their code, so tell us if we missed something. We have not compared the projects by running them side by side.
+**For a single job there is often a deeper tool.** [agent-roast](https://github.com/Nari-Ab/agent-roast), redhand, and red-green-mode do nothing but catch weakened tests, and agent-roast replayed 135,095 commits to publish its false alarms. zizmor knows more about GitHub Actions, axe-core more about accessibility, slither more about Solidity. [Other tools, and when to take them](docs/other-tools.md) goes through it field by field. We have not run them side by side with ours.
 
 ## The prompt library
 
-38 agent prompts, 11 project-type prompts, and guides for Claude Code itself, each with a protocol, checklists, and a closing summary. They follow the **APEI** cycle: Analyze, Plan, Execute, Iterate. Nothing here is loaded until you ask for it.
+34 agent prompts, 11 project-type prompts, and guides for Claude Code itself. They hold what a model cannot know by itself: dated versions, decisions with a default, and traps that fail silently. They follow the **APEI** cycle: Analyze, Plan, Execute, Iterate. Nothing here is loaded until you ask for it.
 
 Run `/apei:find-prompt <task>`, or browse the [repository map](REPOSITORY-MAP.md). To use a prompt elsewhere, paste [Agent System](prompts/english/agents/claude-agent-system-prompt.md) and one specialist; [QUICK-START.md](QUICK-START.md) shows how.
 
-### Claude Code and models
+Guides that change most often, checked on 24 December 2026: [which model and effort](prompts/english/workflows/model-selection-guide.md), [what Claude Code can do now](prompts/english/workflows/claude-code-native-features-guide.md), [hooks](prompts/english/agents/hooks-automation-prompt.md), [skills](prompts/english/agents/agent-skills-prompt.md), and [technology choices with versions](prompts/english/agents/technology-stack-prompt.md).
 
-| Topic | Prompt / Guide |
-|---|---|
-| Pick a model and effort level | [Model Selection Guide](prompts/english/workflows/model-selection-guide.md) |
-| What a current Claude Code build can do | [Native Features Guide](prompts/english/workflows/claude-code-native-features-guide.md) |
-| Write / debug Agent Skills | [Agent Skills](prompts/english/agents/agent-skills-prompt.md) |
-| Connect an external system via MCP | [MCP Integration](prompts/english/agents/mcp-integration-prompt.md) |
-| Bundle and distribute a plugin | [Claude Code Plugins](prompts/english/agents/claude-code-plugins-prompt.md) |
-| Native subagents + dynamic workflows | [Multi-Agent Orchestration](prompts/english/agents/multi-agent-orchestration-prompt.md) |
-| Automate on lifecycle events | [Hooks & Automation](prompts/english/agents/hooks-automation-prompt.md) |
-| Project `.claude/` config and settings | [Claude Code Workflow](prompts/english/agents/claude-code-workflow-prompt.md) |
-| Thinking depth, effort, plan mode | [Thinking & Planning](prompts/english/agents/claude-code-modes-prompt.md) |
-| Build an agent programmatically | [Agent SDK Guide](prompts/english/workflows/agent-sdk-guide.md) |
-| The sources behind this library + cross-tool `AGENTS.md` + adjacent agents | [Reference Resources](prompts/english/workflows/reference-resources.md) |
-| Evaluate skills, plugins, MCP servers, and agent toolkits | [Capability Ecosystem Discovery](prompts/english/workflows/ecosystem-discovery-guide.md) |
-| Research consequential questions beyond coding | [Evidence-Driven Research](prompts/english/agents/evidence-driven-research-prompt.md) |
-
-### Common combinations
-
-Start with Agent System and add one specialist. Add a second only when the task spans two independent domains; the [selector guide](prompts/english/workflows/prompt-selector-guide.md#composition-tiers-source-of-truth) has the rule.
-
-| Task | Setup |
-|---|---|
-| Add a feature to a web app | Agent System + Full-Stack Development (or Web Development project type) |
-| Design or change an API | Agent System + API Design & GraphQL |
-| Diagnose a production incident | Agent System + Debugging & Troubleshooting |
-| Security-sensitive change | Agent System + Security Audit |
-| Architecture decision | Agent System + Architecture Patterns |
-| Pick the stack for a new project | Agent System + Technology Stack |
-| Large migration or repo-wide refactor | Agent System + Migration & Upgrade + Multi-Agent Orchestration |
-| Add test coverage to legacy code | Agent System + Testing |
-| Schema or query performance | Agent System + Database Design & Optimization |
-| Set up Claude Code for a repo | Claude Code Workflow (+ Agent Skills / Hooks & Automation / MCP Integration as needed) |
-| Build an AI feature | Agent System + AI & LLM Integration + Model Selection Guide |
-| Monorepo coordination | Agent System + Monorepo & Complex Projects |
-
-### All agent prompts
-
-<details>
-<summary>Show the full portfolio</summary>
-
-| Prompt | Use when | Do not use when | File |
-|--------|----------|-----------------|------|
-| Agent System ⭐ | Any autonomous task | You only need a tiny cheat sheet | [View](prompts/english/agents/claude-agent-system-prompt.md) |
-| Quick Reference | Token budget is extremely tight | You need deep specialist logic | [View](prompts/english/agents/agent-quick-reference.md) |
-| Agent Skills ⭐ | Writing or debugging a Claude skill | No skill authoring involved | [View](prompts/english/agents/agent-skills-prompt.md) |
-| MCP Integration ⭐ | Connecting Claude to a DB/browser/API | No external system involved | [View](prompts/english/agents/mcp-integration-prompt.md) |
-| Claude Code Plugins | Packaging skills/agents/hooks to share | Nothing to distribute | [View](prompts/english/agents/claude-code-plugins-prompt.md) |
-| Multi-Agent Orchestration ⭐ | Parallel agents, workflows, audits, review | Single-agent linear task | [View](prompts/english/agents/multi-agent-orchestration-prompt.md) |
-| Hooks & Automation | Enforcing something on a lifecycle event | Advisory guidance is enough | [View](prompts/english/agents/hooks-automation-prompt.md) |
-| Code Review | Reviewing a PR/change set | Writing new feature code from scratch | [View](prompts/english/agents/code-review-prompt.md) |
-| Security Audit | Threat/risk exposure is possible | Task has no security relevance | [View](prompts/english/agents/security-audit-prompt.md) |
-| Refactoring | Improving maintainability safely | Incident response under active outage | [View](prompts/english/agents/refactoring-prompt.md) |
-| Testing | Building or fixing test strategy | You only need non-test docs | [View](prompts/english/agents/testing-strategies-prompt.md) |
-| Documentation | Producing technical docs | You need runtime diagnosis | [View](prompts/english/agents/documentation-prompt.md) |
-| Performance | Latency/throughput/cost bottlenecks | Problem is primarily correctness | [View](prompts/english/agents/performance-optimization-prompt.md) |
-| Git & VCS | Workflow, branching, commit hygiene | App logic decisions | [View](prompts/english/agents/git-version-control-prompt.md) |
-| Accessibility Audit | WCAG and accessibility compliance | Backend-only infrastructure change | [View](prompts/english/agents/accessibility-audit-prompt.md) |
-| Migration & Upgrade | Framework/runtime/DB migrations | Greenfield implementation | [View](prompts/english/agents/migration-upgrade-prompt.md) |
-| Monitoring & Observability | Logs, metrics, traces, alerts | Pure UI copy/content task | [View](prompts/english/agents/monitoring-observability-prompt.md) |
-| Debugging & Troubleshooting | Root-cause and incident diagnostics | You are designing architecture from zero | [View](prompts/english/agents/debugging-troubleshooting-prompt.md) |
-| Claude Code Thinking & Planning ⭐ | Effort levels and planning depth | Non-Claude environments only | [View](prompts/english/agents/claude-code-modes-prompt.md) |
-| Claude Code Workflow | CLAUDE.md, rules, settings, permissions | You only need algorithm design | [View](prompts/english/agents/claude-code-workflow-prompt.md) |
-| Technology Stack ⭐ | Selecting tools/libraries | Stack is fixed and approved | [View](prompts/english/agents/technology-stack-prompt.md) |
-| Architecture Patterns | System design and trade-offs | Small local bug fix | [View](prompts/english/agents/architecture-patterns-prompt.md) |
-| Full-Stack Development | End-to-end app delivery | Single-layer scoped work | [View](prompts/english/agents/fullstack-development-prompt.md) |
-| AI & LLM Integration | RAG/agents/model integration | No AI component exists | [View](prompts/english/agents/ai-llm-integration-prompt.md) |
-| API Design & GraphQL | API contract/schema design | UI-only styling task | [View](prompts/english/agents/api-design-graphql-prompt.md) |
-| Cloud & Infrastructure | IaC/K8s/multi-region/cost | Local script-only changes | [View](prompts/english/agents/cloud-infrastructure-prompt.md) |
-| Data Engineering | Pipelines/streaming/data quality | CRUD app without data platform scope | [View](prompts/english/agents/data-engineering-prompt.md) |
-| Compliance & Governance | Regulated/security governance scope | Prototype with no compliance requirements | [View](prompts/english/agents/compliance-governance-prompt.md) |
-| Monorepo & Complex Projects | Multi-package cross-cutting work | Small standalone repository | [View](prompts/english/agents/monorepo-complex-projects-prompt.md) |
-| Error Handling & Resilience | Fault tolerance and degradation | Static content editing only | [View](prompts/english/agents/error-handling-resilience-prompt.md) |
-| Developer Experience & Tooling | Linting/hooks/onboarding/DX | Feature logic changes only | [View](prompts/english/agents/developer-experience-tooling-prompt.md) |
-| Database Design & Optimization | Schema/index/query tuning | No persistent data layer exists | [View](prompts/english/agents/database-optimization-prompt.md) |
-| UI/UX & Design Systems | Design tokens/components/theming | API/backend-only task | [View](prompts/english/agents/ui-design-systems-prompt.md) |
-| Evidence-Driven Research | Source-verified research, comparisons, and consequential recommendations | A primary source already answers a simple fact | [View](prompts/english/agents/evidence-driven-research-prompt.md) |
-
-</details>
-
-Token counts are in the [agent index](prompts/english/agents/INDEX.md). Project types (web, API, mobile, desktop, data and ML, DevOps, database, game, embedded, blockchain, general) are in the [prompt index](prompts/english/INDEX.md), and merged prompts in the [archive](prompts/english/agents/archive/INDEX.md).
+All agent prompts, with when to use them, when not, and their token counts, are in the [agent index](prompts/english/agents/INDEX.md). Project types (web, API, mobile, desktop, data and ML, DevOps, database, game, embedded, blockchain, general) are in the [prompt index](prompts/english/INDEX.md), and retired prompts in the [archive](prompts/english/agents/archive/INDEX.md).
 
 ## Contributing
 
-Bug reports with a false positive or a missed case are the most useful contribution: include the exact command or diff. [CONTRIBUTING.md](CONTRIBUTING.md) covers prompts and scripts. To run the tests:
+Bug reports with a false positive or a missed case are the most useful contribution: include the exact command, diff, or file. [CONTRIBUTING.md](CONTRIBUTING.md) covers prompts, scripts, and new skills. To run the tests:
 
 ```bash
 python3 -m unittest discover -s tests
 ```
 
-More: [Usage scenarios](USAGE.md) · [Examples](prompts/english/examples/README.md) · [Workflow guides](prompts/english/workflows/INDEX.md) · [Routing evals](evals/README.md) · [Plugin evals](plugin-evals/README.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [llms.txt](llms.txt)
+More: [Start here](docs/start-here.md) · [Install](docs/install.md) · [Other tools](docs/other-tools.md) · [Troubleshooting](docs/troubleshooting.md) · [Usage scenarios](USAGE.md) · [Examples](prompts/english/examples/README.md) · [Workflow guides](prompts/english/workflows/INDEX.md) · [Routing evals](evals/README.md) · [Plugin evals](plugin-evals/README.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [llms.txt](llms.txt)
 
 [MIT license](LICENSE)

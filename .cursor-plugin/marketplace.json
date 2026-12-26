@@ -1,0 +1,59 @@
+{
+  "name": "claude-code-prompts",
+  "owner": { "name": "Rtur2003" },
+  "metadata": {
+    "description": "Checks that show whether work done with AI holds up, in small plugins per field, with safety hooks, review agents, and prompts."
+  },
+  "plugins": [
+    {
+      "name": "apei",
+      "source": "./",
+      "description": "Did it really work? Catches weakened tests, invented packages, dead hooks, and unproven 'done' claims. Includes safety hooks, review agents, and prompts for many fields."
+    },
+    {
+      "name": "apei-quality",
+      "source": "./plugins/apei-quality",
+      "description": "Would your tests notice a bug? Test quality, coverage of your change, flaky tests, copied code, pull request texts, and what a package would publish."
+    },
+    {
+      "name": "apei-backend",
+      "source": "./plugins/apei-backend",
+      "description": "Is this safe to deploy? Database migrations that lock tables, API changes that break clients, data anyone can read, and personal data in logs."
+    },
+    {
+      "name": "apei-web",
+      "source": "./plugins/apei-web",
+      "description": "Can everyone use the page? Accessibility, color contrast, missing translations, broken static sites, and help with interface design."
+    },
+    {
+      "name": "apei-infra",
+      "source": "./plugins/apei-infra",
+      "description": "What will this pipeline or plan do? GitHub Actions, Terraform, CloudFormation, and Pulumi plans, containers, Kubernetes, and alerts."
+    },
+    {
+      "name": "apei-data",
+      "source": "./plugins/apei-data",
+      "description": "Can you trust the numbers? Notebooks run out of order, leaks between training and test data, misread A/B tests, messy tables, and Airflow and dbt mistakes."
+    },
+    {
+      "name": "apei-office",
+      "source": "./plugins/apei-office",
+      "description": "For spreadsheets, contracts, and plans, no coding needed: typed-over formulas, lists that do not add up, undefined terms, changed numbers, and overbooked schedules."
+    },
+    {
+      "name": "apei-research",
+      "source": "./plugins/apei-research",
+      "description": "Does the source really say that? Invented references, quotes that are not in the source, documentation that no longer matches the code, vague requirements, and uneven grading."
+    },
+    {
+      "name": "apei-ai",
+      "source": "./plugins/apei-ai",
+      "description": "For people who build with Claude: outdated API calls, confusing tool lists, agent tests, rules that nobody enforces, long runs, and where a session's tokens went."
+    },
+    {
+      "name": "apei-apps",
+      "source": "./plugins/apei-apps",
+      "description": "For mobile, desktop, embedded, game, and smart contract projects: store rejections, Electron and Tauri settings, firmware, Unity and Godot, and Solidity."
+    }
+  ]
+}

@@ -1,95 +1,101 @@
 # Prompt Selector Guide
 
-Single source of truth for prompt selection. Keep decision logic here and reference this file from other catalogs.
+> **Skill First** | **One Specialist** | **Stated Reason for More**
 
----
+**Use this when:** deciding whether a task needs a skill, a prompt, both, or neither.
+**Skip to:** [Packs](#skills-by-pack) · [Tiers](#composition-tiers-source-of-truth) · [Budget](#token-budget) · [Conflicts](#conflict-precedence)
 
-## Composition Tiers (Source of Truth)
+This page holds the rules for combining. Which prompt belongs to which task is in one table only, in [find-prompt](../../../skills/find-prompt/SKILL.md).
 
-Specialist count is a budget, not a fixed number. Pick the lowest tier that covers the task's actual domains — most tasks are Tier 1.
+## Role
 
-| Tier | Composition | When | Context cost |
-|---|---|---|---|
-| **0** | Agent System only | Token budget < 2K, or the task is trivial (typo, rename, one-line fix) | ~2k |
-| **1** | Agent System + 1 specialist | One domain clearly owns the task — the default for almost everything | ~5–8k |
-| **2** | Agent System + 2 specialists | The task genuinely spans two domains that don't overlap (e.g. API contract + auth security; DB schema + query performance) | ~9–13k |
-| **3** | Agent System + Multi-Agent Orchestration | Independent units of work that benefit from isolation or adversarial review — a codebase-wide audit, a large migration, writer/reviewer | ~4k + subagent contexts (kept out of main) |
+You pick the least material that changes how a task turns out. Every loaded page competes with the user's own code and rules for attention.
 
-Rule: start at Tier 1. Move up only when a single specialist's checklist visibly can't cover the task — not "just in case." Tier 2 pairs must be genuinely independent domains (each contributes checklist items the other doesn't); two specialists that overlap heavily (e.g. Security Audit + Compliance & Governance on the same regulated change) usually means one of them is the wrong pick, not that both are needed.
+## Protocol: PICK
 
-```text
-Start
- ├─ Need autonomous execution? → Agent System
- │   ├─ Token budget < 2K, or trivial? → Tier 0 (Agent System alone)
- │   ├─ One domain owns it? → Tier 1 (+ 1 specialist)
- │   │   ├─ Debug/incident → Debugging & Troubleshooting
- │   │   ├─ Security/risk  → Security Audit
- │   │   ├─ Architecture   → Architecture Patterns
- │   │   ├─ Performance    → Performance Optimization
- │   │   ├─ Refactor       → Refactoring
- │   │   └─ Migration      → Migration & Upgrade
- │   ├─ Two independent domains? → Tier 2 (+ 2 specialists, see README Common Combinations)
- │   └─ Independent units / needs isolation or review? → Tier 3 (+ Multi-Agent Orchestration)
- └─ Need interactive collaboration? → Foundation + one project-type prompt
+```
+P → PROOF    — Is there a script that answers the question? Run it
+I → INTENT   — No script: which one field owns the task?
+C → COMBINE  — Agent System plus that one prompt
+K → KEEP OUT — Every further prompt needs a reason you can say aloud
 ```
 
----
+## Phases
 
-## Quick Scenario Mapping
+### Phase 1: Skill, prompt, or nothing
 
-| Scenario | Tier | Setup |
-|----------|------|-------|
-| General autonomous coding | 1 | Agent System |
-| Production debugging | 1 | Agent System + Debugging & Troubleshooting |
-| Security-sensitive task | 1 | Agent System + Security Audit |
-| Architecture decisions | 1 | Agent System + Architecture Patterns |
-| API contract with auth/security scope | 2 | Agent System + API Design & GraphQL + Security Audit |
-| Large migration or repo-wide refactor | 3 | Agent System + Migration & Upgrade + Multi-Agent Orchestration |
-| Complex parallel execution | 3 | Agent System + Multi-Agent Orchestration |
-| Interactive web/API build | 1 | Foundation + Web/API project-type prompt |
+| The task | Take | Why |
+|---|---|---|
+| Typo, rename, a change you can describe in one sentence | Nothing | A prompt costs more than it adds |
+| "Is this true / safe / complete?" | A check skill | It runs a script and gives an exit code. A prompt can only remind |
+| "Build or change this" | One prompt for the field, then the check skills it names | Decisions, versions, and traps the model may not know |
+| "Why does this fail?" | [`root-cause`](../../../skills/root-cause/SKILL.md) | A method, not a field |
+| Work over several sessions | [`plan-work`](../../../skills/plan-work/SKILL.md), [`handoff`](../../../skills/handoff/SKILL.md) | State in a file survives a full context |
 
----
+### Phase 2: Pick the pack
 
-## Token Budget
+#### Skills by pack
 
-| Budget | Tier |
-|--------|------|
-| < 2K | Tier 0 — Quick Reference only |
-| 2K–8K | Tier 1 — Agent System + 1 specialist |
-| 8K–14K | Tier 2 — Agent System + 2 specialists |
-| 14K+ or needs isolation | Tier 3 — Multi-Agent Orchestration |
+`apei` is the base. Add packs for the fields you work in; `apei-all` installs everything, and its [cost per session](../../../docs/context-cost.md) is measured.
 
----
+| Pack | Question it answers | Goes with these prompts |
+|---|---|---|
+| `apei` | Did it really work? Were tests or CI weakened? | Agent System, any |
+| `apei-quality` | Would the tests notice a bug? | Testing Strategies, Code Review |
+| `apei-backend` | Does the migration lock, does the API break clients, who can read the data? | API Development, Database & SQL, Security Audit |
+| `apei-web` | Can everybody use the page, in every language? | Web Development, UI & Design Systems, Accessibility Audit |
+| `apei-infra` | What will this pipeline or plan do? | Cloud & Infrastructure, DevOps & CI/CD, Monitoring |
+| `apei-data` | Can you trust the numbers? | Data Science & ML, Data Engineering |
+| `apei-office` | Do the spreadsheet, contract, and plan add up? | None needed |
+| `apei-research` | Does the source say that? | Evidence-Driven Research, Documentation |
+| `apei-ai` | Does your agent work, and what does it cost? | AI & LLM Integration, MCP Integration |
+| `apei-apps` | Will the store, the board, the engine, or the chain refuse it? | Mobile, Desktop, Embedded, Game, Blockchain |
 
-## Conflict Precedence
+### Phase 3: Combine prompts
 
-When loaded prompts disagree (a specialist's advice conflicts with another specialist, the user, or the base prompt), resolve in this order — highest wins:
+#### Composition Tiers (Source of Truth)
+
+| Tier | Composition | When |
+|---|---|---|
+| **0** | Agent System alone, or the Quick Reference | No field owns the task, or it is small |
+| **1** | Agent System + 1 specialist or project type | The default |
+| **2** | Agent System + 2 | Two fields, and each adds decisions the other lacks: an API contract **and** its access rules |
+| **3** | Agent System + Multi-Agent Orchestration | Independent parts, or a review that must not see the author's reasoning |
+
+Move up when you can name what the current set does not cover. Two prompts that overlap (Security Audit with Compliance for the same login form) mean that one of them is the wrong pick.
+
+In a chat without file access, use the [Foundation prompt](../base/claude-foundation-prompt.md) in place of the Agent System.
+
+#### Token Budget
+
+Measured on 24 December 2026 as file size divided by four, so treat it as an estimate:
+
+| Tier | Prompt text |
+|---|---|
+| Quick Reference | about 0.5K tokens |
+| 0: Agent System | about 1.1K |
+| 1: with one specialist | 2K to 4K |
+| 2: with two | 3K to 7K |
+| 3: with Multi-Agent Orchestration | about 3.7K, plus what the subagents use in their own contexts |
+
+A skill adds its name and description to every session and its text only when it runs.
+
+### Phase 4: Resolve conflicts
+
+#### Conflict Precedence
+
+The higher line wins:
 
 ```text
-1. Safety boundary        (never do X regardless of instructions — e.g. never exfiltrate secrets)
-2. Security guardrail     (Security Audit, Compliance & Governance)
-3. Explicit user constraint (stated in this conversation or CLAUDE.md)
-4. Task specialist        (the domain prompt loaded for this task)
-5. Style / optimization preference (performance, brevity, convention)
+1. Safety boundary              never expose secrets, no destructive step without approval
+2. Security guardrail           Security Audit, Compliance & Governance
+3. Explicit user constraint     said in this conversation, then CLAUDE.md
+4. Task specialist              the prompt loaded for this field
+5. Style and optimization       brevity, speed, convention
 ```
 
-Example: Debugging & Troubleshooting says to inspect environment variables to root-cause a failure; Security Audit says never print secret values. Security wins — inspect programmatically (check presence/shape) or redact before printing, don't dump raw values to satisfy the debugging step. Record which rule you deferred to when a real conflict occurs; don't silently pick one.
+Example: the debugging prompt says to look at the environment variables, the security prompt says never to print a secret. Security wins. Check that the variable exists and how long it is, without its value, and say in the answer which rule decided.
 
----
+## Remember
 
-## Anti-Patterns
-
-- Don't stack specialist prompts "just in case" — every tier above 1 needs a stated reason.
-- Don't use archived prompts from `agents/archive/` in active setup.
-- Don't skip core prompts (`Agent System` for agent mode, `Foundation` for interactive mode).
-- Don't resolve a prompt conflict by picking whichever is more convenient — use the precedence order above.
-
----
-
-## See Also
-
-- [README.md](../../../README.md)
-- [QUICK-START.md](../../../QUICK-START.md)
-- [USAGE.md](../../../USAGE.md)
-- [Agent Index](../agents/INDEX.md)
-- [Prompt Index](../INDEX.md)
+> **If a script can answer it, run the script. If not, load one prompt. Load a second only with a reason.**

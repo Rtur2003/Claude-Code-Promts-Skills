@@ -43,19 +43,25 @@ jobs:
         run: npx --yes markdownlint-cli2 '**/*.md'
       - name: Links, anchors, and orphan pages
         if: always()
-        run: python3 .claude/skills/doc-link-audit/scripts/check_links.py .
+        run: python3 skills/doc-link-audit/scripts/check_links.py . --orphans --strict
       - name: Skills
         if: always()
-        run: python3 .claude/skills/skill-audit/scripts/audit.py .claude/skills
+        run: python3 skills/skill-audit/scripts/audit.py --strict skills plugins/*/skills .claude/skills
       - name: Prompts
         if: always()
         run: python3 .claude/skills/prompt-audit/scripts/audit.py .
       - name: This repository's own Claude Code setup
         if: always()
-        run: python3 .claude/skills/setup-audit/scripts/audit_setup.py .
+        run: python3 skills/setup-audit/scripts/audit_setup.py .
       - name: Credentials, conflict markers, and leftovers
         if: always()
-        run: bash .claude/skills/deterministic-checks/scripts/scan.sh .
+        run: bash skills/deterministic-checks/scripts/scan.sh .
+      - name: Generated manifests, context budget, and evidence table are current
+        if: always()
+        run: |
+          python3 tools/build_manifests.py --check
+          python3 tools/context_cost.py --check
+          python3 tools/evidence_status.py --check
       - name: Routing table, files, and cases agree
         if: always()
         run: python3 evals/run_routing_eval.py
@@ -67,7 +73,9 @@ jobs:
       - name: Install Claude Code CLI
         run: npm install -g @anthropic-ai/claude-code
       - name: Validate plugin and marketplace manifests
-        run: claude plugin validate .
+        run: |
+          claude plugin validate . --strict --profile directory
+          for pack in plugins/*/; do claude plugin validate "$pack" --strict --profile directory; done
 
   diff-integrity:
     if: github.event_name == 'pull_request'
@@ -78,8 +86,8 @@ jobs:
           fetch-depth: 0
       - uses: ./
         with:
-          # These files contain the patterns the check looks for.
-          exclude: ^tests/|^\.(claude|agents)/skills/
+          # The check's own rules and samples contain what it looks for.
+          exclude: (^|/)diff-integrity/|^tests/test_(diff_integrity|integrity_gate|action)
 
   routing-live:
     runs-on: ubuntu-latest

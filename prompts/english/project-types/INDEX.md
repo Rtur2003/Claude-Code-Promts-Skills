@@ -1,51 +1,27 @@
-# Project-Type Prompts Index
+# Project-type prompts
 
-> Use with the [Foundation Prompt](../base/claude-foundation-prompt.md) for interactive Claude sessions.
+One file per kind of project. Each holds the decisions with a default, a version table with the date it was checked (24 December 2026), commands that run without a screen, the traps that fail without a message, and the check skill that does the mechanical part.
 
-## Catalog
+Load the one that matches the project, together with the [Agent System prompt](../agents/claude-agent-system-prompt.md) for autonomous work or the [Foundation prompt](../base/claude-foundation-prompt.md) for a conversation. With the plugin installed, `/apei:find-prompt <task>` does this for you.
 
-| # | Prompt | Technologies | File |
-|---|--------|-------------|------|
-| 1 | **Web Development** | React 19, Vue, Angular, Svelte 5, Tailwind v4, Core Web Vitals | [View](web-development-prompt.md) |
-| 2 | **API Development** | REST, GraphQL, gRPC, Hono, Fastify v5, idempotency, OpenAPI 3.1 | [View](api-development-prompt.md) |
-| 3 | **Data Science & ML** | Python, PyTorch, scikit-learn, MLOps, LLM apps, vector DBs | [View](data-science-ml-prompt.md) |
-| 4 | **Mobile** | Swift 6, Kotlin, Jetpack Compose, KMP, React Native, Flutter | [View](mobile-development-prompt.md) |
-| 5 | **DevOps & CI/CD** | Kubernetes, Gateway API, Docker, OpenTofu, GitHub Actions, Cloudflare | [View](devops-cicd-prompt.md) |
-| 6 | **Database & SQL** | PostgreSQL 17, pgvector, Valkey, SQLite, indexing | [View](database-sql-prompt.md) |
-| 7 | **General Software** | Python, TypeScript, Go, Rust, Java, C# | [View](general-software-development-prompt.md) |
-| 8 | **Game Development** | Unity 6, Unreal 5, Godot 4, Bevy, netcode | [View](game-development-prompt.md) |
-| 9 | **Embedded Systems & IoT** | C, Rust (Embassy), ESP-IDF, Zephyr, Matter, MQTT 5, TinyML | [View](embedded-iot-prompt.md) |
-| 10 | **Blockchain & Web3** | Solidity 0.8, Foundry, L2s, ERC-4337/7702 | [View](blockchain-web3-prompt.md) |
-| 11 | **Desktop Apps** | Tauri 2, Electron, Qt 6, .NET MAUI | [View](desktop-development-prompt.md) |
+| Project | Prompt | What is worth knowing now | Skill pack |
+|---|---|---|---|
+| Web frontend | [Web](web-development-prompt.md) | Vitest 5 defaults, TypeScript 7 gaps, accessibility dates | `apei-web` |
+| REST, GraphQL, gRPC API | [API](api-development-prompt.md) | Retries and idempotency, Hono 5, Prisma 8 | `apei-backend` |
+| iOS, Android, React Native, Flutter | [Mobile](mobile-development-prompt.md) | Store dates to August 2027, AGP 9 | `apei-apps` |
+| Desktop: Tauri, Electron, Qt, MAUI | [Desktop](desktop-development-prompt.md) | Electron 45 preload changes, signing rules | `apei-apps` |
+| Data analysis, machine learning, LLM features | [Data and ML](data-science-ml-prompt.md) | pandas 3, scikit-learn 1.10, leakage | `apei-data`, `apei-ai` |
+| CI/CD, containers, Kubernetes, Terraform | [DevOps](devops-cicd-prompt.md) | `pull_request_target` block, OIDC subjects | `apei-infra` |
+| Schema design and SQL | [Database](database-sql-prompt.md) | PostgreSQL 19, live migrations, row level security | `apei-backend` |
+| Games: Unity, Unreal, Godot, Bevy | [Game](game-development-prompt.md) | Headless tests per engine, Unity 6.7 | `apei-apps` |
+| Firmware and IoT | [Embedded](embedded-iot-prompt.md) | Updates with rollback, Cyber Resilience Act | `apei-apps` |
+| Smart contracts | [Blockchain](blockchain-web3-prompt.md) | Solidity 0.9, Glamsterdam gas changes | `apei-apps` |
+| Everything else | [General](general-software-development-prompt.md) | Language baselines, test commands per ecosystem | `apei`, `apei-quality` |
 
----
+## Combining
 
-## Usage
+Take one project type. Add a second only when the task changes both sides, for example web and API for one feature. See the [selector guide](../workflows/prompt-selector-guide.md#composition-tiers-source-of-truth) for how much context each step costs.
 
-### Option 1: Foundation + Project Type
-Combine the Foundation prompt with a project-type prompt for domain-specific guidance.
+## Keeping it current
 
-### Option 2: Multi-Domain
-Combine Foundation + multiple project-type prompts for full-stack work:
-```
-Foundation + Web Development + API Development
-```
-
----
-
-## Recommended Combinations
-
-| Project | Prompts |
-|---------|---------|
-| React / Vue app | Foundation + Web Development |
-| REST / GraphQL API | Foundation + API Development |
-| ML / Data Science | Foundation + Data Science & ML |
-| iOS / Android app | Foundation + Mobile |
-| DevOps / Infra | Foundation + DevOps & CI/CD |
-| Database design | Foundation + Database & SQL |
-| General software | Foundation + General Software |
-| Game development | Foundation + Game Development |
-| Embedded / IoT | Foundation + Embedded Systems & IoT |
-| Smart contracts / dApps | Foundation + Blockchain & Web3 |
-| Desktop app | Foundation + Desktop Apps |
-| Full-stack app | Foundation + Web + API |
+Version tables age fast. When a table is older than three months, treat it as a hint and ask the registry: `npm view <package> version`, `https://pypi.org/pypi/<package>/json`, or `git ls-remote --tags <repository>`.

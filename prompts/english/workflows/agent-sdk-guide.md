@@ -1,183 +1,120 @@
 # Agent SDK Guide
 
-> **Claude Code as a Library** | **TypeScript & Python** | **query() Loop**
+> **Claude Code as a Library** | **TypeScript & Python** | **Limits and Results**
 
-**Use this when:** building a production agent that plans its own steps and calls tools — in your own process, in Python or TypeScript — instead of driving Claude Code from a terminal.
-**Skip to:** [Protocol](#protocol-build) · [Which tool](#which-tool) · [Install](#install) · [Minimal agent](#minimal-agent) · [Options](#options) · [Loading .claude config](#loading-claude-config) · [Permissions](#permissions) · [Deployment](#deployment) · [Remember](#remember)
+**Use this when:** building a program that runs Claude Code's agent loop in your own process, or fixing one that ignores its tool list, loads foreign settings, or returns no result.
+**Skip to:** [Which tool](#which-tool) · [Minimal agent](#minimal-agent) · [Options](#options-people-get-wrong) · [Results](#read-the-result) · [Before production](#before-production)
+
+Checked on 24 December 2026 against the [SDK docs](https://code.claude.com/docs/en/agent-sdk/overview) and the published packages: `@anthropic-ai/claude-agent-sdk` 0.3.358 (Node 18.14+) and `claude-agent-sdk` 0.2.205 (Python 3.10+). Both are 0.x and release almost daily, so pin the version.
 
 ## Role
 
-You build agents on the Claude Agent SDK — the same agent loop, built-in tools, and context management that power Claude Code, as a library you call from `query()`. You scope tools tightly, pick a permission mode that matches how much oversight you want, and load `.claude/` config so the agent behaves like a Claude Code session.
+You build agents on the SDK with the smallest tool set that works, a hard limit on turns and cost, and a result you check before you use it.
 
 ## Protocol: BUILD
 
 ```
-B → BOUNDARY  — Agent SDK, CLI subprocess, Client SDK, or Managed Agents?
-U → USE query — One entry point: query(prompt, options) returns an async iterator
-I → INSTRUCT  — systemPrompt, or the claude_code preset + .claude/ config
-L → LIMIT     — allowedTools + permissionMode scope what runs without approval
-D → DEPLOY    — Docker / cloud / CI; API key auth, never claude.ai login
+B → BOUNDARY — Is it an agent at all? One API call is cheaper
+U → UNDERLAY — Which settings, skills, and memory may it load?
+I → INSTRUCT — Preset or own system prompt
+L → LIMIT    — tools, permission mode, turns, budget
+D → DEPLOY   — Isolation per tenant, tracing, cost per run
 ```
-
----
 
 ## Which tool
 
 | Building | Use |
 |---|---|
-| An agent without writing the tool loop yourself, in Python or TypeScript | **Agent SDK** |
-| Interactive development, one-off terminal tasks | **Claude Code CLI** |
-| An agent loop in another language | **CLI as a subprocess**: `claude -p --output-format json` |
-| Direct Messages API calls, your own tool loop | **Client SDK** (`anthropic` / `@anthropic-ai/sdk`) |
-| Long-running async agents without running the loop yourself | **Managed Agents** (hosted REST API; Anthropic runs the loop, in its sandbox or one you host) |
-
-The SDK gives you Claude Code's built-in tools (Read/Write/Edit/Bash/Glob/Grep/WebSearch/WebFetch), agent loop, context management, hooks, subagents, MCP, permissions, sessions, and skills/commands/memory loaded from `.claude/` and `~/.claude/`.
-
-The "Claude Code SDK" was renamed the **Claude Agent SDK**.
-
----
-
-## Install
-
-**TypeScript** (`@anthropic-ai/claude-agent-sdk`), Node 18.14+:
-
-```bash
-npm init -y
-npm pkg set type=module
-npm install @anthropic-ai/claude-agent-sdk
-npm install --save-dev tsx
-```
-
-**Python** (`claude-agent-sdk`), Python 3.10+:
-
-```bash
-uv init && uv add claude-agent-sdk
-# or: python3 -m venv .venv && source .venv/bin/activate && pip install claude-agent-sdk
-```
-
-Both SDKs bundle a native Claude Code binary — no separate install needed in most cases. (Exceptions: a pip source-dist install, or `npm ci --omit=optional`.)
-
-**Auth** — set `ANTHROPIC_API_KEY` in the shell that runs the agent. The SDK does not load `.env` files; load them yourself. Third-party providers: `CLAUDE_CODE_USE_BEDROCK=1`, `CLAUDE_CODE_USE_VERTEX=1`, `CLAUDE_CODE_USE_FOUNDRY=1`, or `CLAUDE_CODE_USE_ANTHROPIC_AWS=1`. **claude.ai login is not permitted for third-party SDK products** — use API keys.
-
----
+| Classification, extraction, one answer | Messages API with the `anthropic` client |
+| An agent that works on files and shells, in Python or TypeScript | **Agent SDK** |
+| The same from another language | `claude -p --output-format json` |
+| Your own tools only, your own loop | The client SDK's tool runner |
+| Long asynchronous agents without your own servers | Managed Agents |
 
 ## Minimal agent
 
-**Python:**
+```bash
+npm install @anthropic-ai/claude-agent-sdk    # needs "type": "module"
+uv add claude-agent-sdk
+```
 
 ```python
 import asyncio
-from claude_agent_sdk import query, ClaudeAgentOptions, AssistantMessage, ResultMessage
+from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
 
 async def main():
-    async for message in query(
-        prompt="Review utils.py for bugs that would cause crashes. Fix any you find.",
-        options=ClaudeAgentOptions(
-            allowed_tools=["Read", "Edit", "Glob"],
-            permission_mode="acceptEdits",
-        ),
-    ):
-        if isinstance(message, AssistantMessage):
-            for block in message.content:
-                if hasattr(block, "text"):
-                    print(block.text)
-        elif isinstance(message, ResultMessage):
-            print(f"Done: {message.subtype}")
+    options = ClaudeAgentOptions(
+        tools=["Read", "Glob", "Grep"],
+        permission_mode="dontAsk",
+        setting_sources=[],
+        max_turns=20,
+        max_budget_usd=0.50,
+    )
+    async for message in query(prompt="List functions in src/ that no test calls.", options=options):
+        if isinstance(message, ResultMessage):
+            if message.subtype != "success" or message.is_error:
+                raise SystemExit(f"no result: {message.subtype}")
+            print(message.result, message.total_cost_usd)
 
 asyncio.run(main())
 ```
-
-**TypeScript:**
 
 ```typescript
 import { query } from "@anthropic-ai/claude-agent-sdk";
 
 for await (const message of query({
-  prompt: "Review utils.py for bugs that would cause crashes. Fix any you find.",
+  prompt: "List functions in src/ that no test calls.",
   options: {
-    allowedTools: ["Read", "Edit", "Glob"],
-    permissionMode: "acceptEdits",
+    tools: ["Read", "Glob", "Grep"],
+    permissionMode: "dontAsk",
+    settingSources: [],
+    maxTurns: 20,
+    maxBudgetUsd: 0.5,
   },
 })) {
-  if (message.type === "assistant" && message.message?.content) {
-    for (const block of message.message.content) {
-      if ("text" in block) console.log(block.text);
-    }
-  } else if (message.type === "result") {
-    console.log(`Done: ${message.subtype}`);
-  }
+  if (message.type !== "result") continue;
+  if (message.subtype !== "success" || message.is_error) throw new Error(`no result: ${message.subtype}`);
+  console.log(message.result, message.total_cost_usd);
 }
 ```
 
-Run: `npx tsx agent.ts` / `uv run agent.py`. The loop yields Claude's reasoning, tool calls, tool results, then the final outcome. The SDK handles orchestration, tool execution, context management, and retries.
+Log in with `ANTHROPIC_API_KEY`; the SDK reads no `.env` file. Products for other people may not use claude.ai login without Anthropic's approval. Cloud providers: `CLAUDE_CODE_USE_BEDROCK=1`, `CLAUDE_CODE_USE_VERTEX=1`, `CLAUDE_CODE_USE_FOUNDRY=1`, `CLAUDE_CODE_USE_ANTHROPIC_AWS=1`.
 
-For background jobs and CI, collect all messages instead of streaming — see the SDK's streaming-vs-single-turn docs.
+## Options people get wrong
 
----
-
-## Options
-
-| Option | Purpose |
+| Option | Trap |
 |---|---|
-| `allowedTools` / `allowed_tools` | Pre-approve these tools. It does not remove the others: use `tools` to limit which built-in tools exist, and `disallowedTools` to deny. Common sets: `["Read","Glob","Grep"]` read-only, `["Read","Edit","Glob"]` modify code, `["Read","Edit","Bash","Glob","Grep"]` full automation. |
-| `permissionMode` / `permission_mode` | `default`, `acceptEdits`, `plan`, `dontAsk`, `auto`, `bypassPermissions`. |
-| `systemPrompt` / `system_prompt` | Custom system prompt, or `{ type: "preset", preset: "claude_code" }` to use Claude Code's. Omitted, the SDK uses a minimal prompt without Claude Code's security and safety instructions. |
-| `mcpServers` / `mcp_servers` | MCP server config (inline or from `.mcp.json`). |
-| `additionalDirectories` / `add_dirs` | Extra directories; also loads their `.claude/skills/` and `.claude/commands/`. |
-| `settingSources` / `setting_sources` | Which settings layers to load. Omitted, all of `user`, `project`, and `local` load; `[]` loads none of them. |
-| `model`, `effort` | Model and effort level. |
-| `maxTurns` / `max_turns`, `maxBudgetUsd` / `max_budget_usd` | Cap the agent loop by turns or by estimated spend. |
-| `hooks` | Intercept tool calls, add context, block actions. |
-| `canUseTool` / `can_use_tool` | A callback that decides each call no rule or mode has already resolved. |
-| `outputFormat` / `output_format` | `{ type: "json_schema", schema }` for validated JSON results. |
+| `allowedTools` / `allowed_tools` | Only approves in advance. The other tools still exist. `tools` limits the set, `disallowedTools` denies |
+| `settingSources` / `setting_sources` | Left out, the SDK loads user, project, **and** local settings with their hooks and memory. `[]` loads none; managed policy still applies |
+| `systemPrompt` / `system_prompt` | Left out, you get a minimal prompt without Claude Code's safety instructions. `{ type: "preset", preset: "claude_code", append: "..." }` brings them |
+| `permissionMode` / `permission_mode` | `dontAsk` for a fixed list, `default` with a callback for case by case. `bypassPermissions` only in a container |
+| `canUseTool` / `can_use_tool` | Never sees a call that a rule or mode already approved. To check every call, use a `PreToolUse` hook |
+| `env` (TypeScript) | **Replaces** the environment. Write `{ ...process.env, X: "1" }` or `PATH` is gone |
+| `maxBudgetUsd` / `max_budget_usd` | An estimate that a run can pass; leave headroom |
+| `model`, `effort` | Not set, both follow the defaults of the installed version, which change. Set them |
+| Subagents | Add caps through `env`: `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` |
 
-Add web search: `allowedTools: [...,"WebSearch"]`. Custom tools: define an in-process MCP server.
+Permission order: hooks, deny rules, ask rules, permission mode, allow rules, callback. A hook that returns `allow` does not skip deny and ask rules.
 
----
+## Read the result
 
-## Loading .claude config
-
-The SDK loads project instructions, skills, hooks, subagents, and memory from `.claude/` and `~/.claude/` the same way Claude Code does — **when the `project` setting source is enabled** (the default). If you pass `settingSources` / `setting_sources` explicitly, include `project`.
-
-- **System prompt:** `{ type: "preset", preset: "claude_code" }` uses Claude Code's system prompt; add `append: "..."` to extend it; a string replaces it entirely.
-- **Skills:** control which the agent can invoke with the skills option.
-- **Subagents:** define inline or load from `.claude/agents/`.
-- **Plugins:** load by local path.
-- **Sessions:** persist conversation history; resume or fork later; mirror transcripts to S3/Redis/your backend.
-- **Isolation:** default options read the host's user settings and memory, so they do not isolate tenants. Give each tenant its own filesystem, pass `settingSources: []`, and set `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in `env`. Managed policy and `~/.claude.json` are still read.
-
----
-
-## Permissions
-
-The SDK evaluates the active `permissionMode` together with your allow/deny rules in a fixed order. In `default` mode, a call that needs approval and has no rule, hook, or callback to approve it is denied. For anything beyond a trusted sandbox, do not use `bypassPermissions` — scope `allowedTools` and use `dontAsk` for a fixed allowlist, or `default` with a `canUseTool` callback for case-by-case decisions. The callback never sees calls that `allowedTools` already approved; use a `PreToolUse` hook to check every call.
-
-| Tools granted | Agent can |
+| `subtype` | Meaning |
 |---|---|
-| `Read`, `Glob`, `Grep` | Read-only analysis |
-| `Read`, `Edit`, `Glob` | Analyze and modify code |
-| `Read`, `Edit`, `Bash`, `Glob`, `Grep` | Full automation |
+| `success` | Also look at `is_error` before you use `result` |
+| `error_max_turns`, `error_max_budget_usd` | Stopped at a limit; the work is unfinished |
+| `error_max_structured_output_retries` | The output never matched the schema. There is no valid result |
+| `error_during_execution` | See `errors` |
 
----
+For JSON, pass `outputFormat: { type: "json_schema", schema }` (`output_format` in Python) and read `structured_output`, not `result`. It can be missing on success, so check it.
 
-## Deployment
+## Before production
 
-- **Hosting:** Docker, cloud, CI/CD. The SDK docs have a hosting guide and a secure-deployment guide.
-- **Observability:** export traces, metrics, and events via OpenTelemetry; track cost and token usage per session.
-- **Checkpointing:** track file changes and restore files to a previous state.
-- **Tool search:** scale to thousands of tools with deferred loading.
-- **Branding for partners:** "Claude Agent" or "Powered by Claude" is allowed; "Claude Code" / "Claude Code Agent" and Claude Code visual mimicry are not.
-
-Example agents: `github.com/anthropics/claude-agent-sdk-demos` (email assistant, research agent, and more).
-
----
+- [ ] One container or VM per tenant. Settings, memory, and transcripts live on disk and are shared otherwise. Set `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`.
+- [ ] Transcripts vanish with the container. Attach a session store if you need to resume.
+- [ ] Text that the agent reads can contain instructions. Give it no secret it does not need and no way to send data out. The [secure deployment page](https://code.claude.com/docs/en/agent-sdk/secure-deployment) shows a proxy that adds the credentials outside.
+- [ ] OpenTelemetry on, `total_cost_usd` logged per run.
+- [ ] A test set of real tasks with checks on the result. The `agent-eval` skill builds one; `tool-audit` checks your own tool definitions; `claude-api-scan` finds request shapes that current models reject.
 
 ## Remember
 
-> **The SDK is Claude Code's loop as a library. Scope the tools, pick the permission mode, and load `.claude/` config so the agent behaves like a real session.**
-
-Before shipping:
-1. `allowedTools` is the minimum set the task needs
-2. `permissionMode` is not `bypassPermissions` outside an isolated sandbox
-3. Auth is an API key, never claude.ai login
-4. Cost tracking and OpenTelemetry are wired before production traffic
+> **Limit with `tools`, not with `allowedTools`; choose the setting sources on purpose; and never use a result before you read its `subtype`.**

@@ -1,27 +1,38 @@
 {
   "name": "apei",
   "displayName": "APEI: evidence checks and prompts",
-  "description": "Finds out whether AI-written work holds up: weakened tests, invented packages, dead hooks, and unproven 'done' claims. Includes safety hooks, three review agents, and a routed library of specialist prompts.",
-  "version": "3.0.0",
+  "description": "Finds out whether AI-written work holds up: weakened tests, invented packages, dead hooks, and unproven 'done' claims. Includes safety hooks, four review agents, workflows, and a routed library of specialist prompts.",
+  "version": "4.0.0",
   "author": { "name": "Rtur2003" },
   "homepage": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
   "repository": "https://github.com/Rtur2003/Claude-Code-Promts-Skills",
   "license": "MIT",
   "keywords": ["verification", "code-review", "testing", "security", "hooks", "agent-skills", "prompts", "mcp"],
-  "skills": ["./.claude/skills"],
-  "agents": [
-    "./.claude/agents/claim-verifier.md",
-    "./.claude/agents/diff-reviewer.md",
-    "./.claude/agents/security-reviewer.md"
-  ],
   "network": {
-    "hosts": ["registry.npmjs.org", "pypi.org", "crates.io", "api.github.com"]
+    "hosts": [
+      "registry.npmjs.org", "pypi.org", "index.crates.io", "proxy.golang.org", "rubygems.org", "repo.packagist.org",
+      "api.nuget.org", "pub.dev", "hex.pm", "repo1.maven.org", "api.osv.dev", "api.github.com", "codeload.github.com"
+    ]
   },
+  "engines": { "claude-code": ">=2.1.295" },
   "userConfig": {
     "proof_gate": {
       "type": "boolean",
       "title": "Proof gate",
       "description": "When Claude tries to finish after editing code that no passing check covers, send it back once to run the check or state what is not verified.",
+      "default": false
+    },
+    "integrity_gate": {
+      "type": "string",
+      "title": "Integrity gate",
+      "description": "When Claude finishes, look in the uncommitted change for skipped tests, removed assertions, and checks that can no longer fail. observe shows a finding to you once, on sends Claude back once to repair or explain it. Silent when there is nothing serious.",
+      "options": ["off", "observe", "on"],
+      "default": "observe"
+    },
+    "guard_secret_reads": {
+      "type": "boolean",
+      "title": "Protect secret files from reading",
+      "description": "Block Read, Grep, and commands such as cat from printing .env files, private keys, and stored logins into the conversation.",
       "default": false
     },
     "proof_gate_checks": {

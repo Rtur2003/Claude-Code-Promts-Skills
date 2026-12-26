@@ -5,29 +5,52 @@
 #   field["name"]             top-level string/number/boolean fields
 #   field["tool_input.name"]  that key at any depth inside tool_input
 #                             (repeated keys are joined with newlines)
+#   field["tool_response.name"]  the first 200 characters, still escaped
 #
-# Splitting on the quote character keeps this linear on large Write payloads.
+# Linear in the size of the payload: escaped backslashes and quotes are swapped for control
+# characters first (JSON never holds a raw one), so every remaining quote ends a string and
+# one split() finds them all. RS makes the payload arrive as one record. Long text is halved
+# before gsub, because in some awks (busybox) one gsub is quadratic in the number of matches.
 
-function trailing_backslashes(s,    n, i) {
-  n = 0
-  for (i = length(s); i > 0 && substr(s, i, 1) == "\\"; i--) n++
-  return n
+BEGIN { RS = "\001" }
+
+# Where to cut a long string: near the middle, and never inside an escape sequence.
+function middle(s,    at, i, run) {
+  at = int(length(s) / 2)
+  for (i = 0; i < 200; i++) if (index(substr(s, at - i - 5, 6), "\\") == 0) return at - i
+  for (run = 0; run < at - 1 && substr(s, at - run, 1) == "\\"; run++) ;
+  return at - run % 2
 }
 
-function decode(s) {
+# Hides escaped backslashes and quotes, so that a quote always ends a string.
+function hide_escapes(s,    at) {
   if (index(s, "\\") == 0) return s
+  if (length(s) > 8000) {
+    at = middle(s)
+    return hide_escapes(substr(s, 1, at)) hide_escapes(substr(s, at + 1))
+  }
   gsub(/\\\\/, "\001", s)
+  gsub(/\\"/, "\002", s)
+  return s
+}
+
+function decode(s,    at) {
+  if (s !~ /[\\\001\002]/) return s
+  if (length(s) > 8000) {
+    at = middle(s)
+    return decode(substr(s, 1, at)) decode(substr(s, at + 1))
+  }
   gsub(/\\n/, "\n", s)
   gsub(/\\t/, "\t", s)
   gsub(/\\r/, "", s)
   gsub(/\\\//, "/", s)
-  gsub(/\\"/, "\"", s)
   gsub(/\\u0026/, "\\&", s)
   gsub(/\\u003[cC]/, "<", s)
   gsub(/\\u003[eE]/, ">", s)
   gsub(/\\u0027/, "'", s)
   gsub(/\\u2019/, "'", s)
   gsub(/\\u0022/, "\"", s)
+  gsub(/\002/, "\"", s)
   gsub(/\001/, "\\", s)
   return s
 }
@@ -35,6 +58,7 @@ function decode(s) {
 function emit(value,    name) {
   if (depth == 1) name = key[1]
   else if (key[1] == "tool_input") name = "tool_input." key[depth]
+  else if (key[1] == "tool_response") { field["tool_response." key[depth]] = substr(value, 1, 200); return }
   else return
   value = decode(value)
   # Not a one-line `? :`: awks differ on whether the assignment creates the key first.
@@ -56,23 +80,14 @@ function structure(s,    i, c, scalar) {
   if (scalar != "") emit(scalar)
 }
 
-function parse_payload(buf,    part, count, i, str, after) {
+function parse_payload(buf,    part, count, i) {
   depth = 0
-  count = split(buf, part, "\"")
+  count = split(hide_escapes(buf), part, "\"")
   structure(part[1])
-  i = 2
-  while (i <= count) {
-    str = part[i]
-    while (trailing_backslashes(part[i]) % 2 == 1 && i < count) {
-      i++
-      str = str "\"" part[i]
-    }
-    i++
-    after = (i <= count) ? part[i] : ""
-    if (after ~ /^[ \t\r\n]*:/) key[depth] = str
-    else emit(str)
-    structure(after)
-    i++
+  for (i = 2; i <= count; i += 2) {
+    if (part[i + 1] ~ /^[ \t\r\n]*:/) key[depth] = part[i]
+    else emit(part[i])
+    structure(part[i + 1])
   }
 }
 

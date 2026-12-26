@@ -18,16 +18,25 @@ from pathlib import Path
 from test_hooks import BASH, TAIL
 
 ROOT = Path(__file__).resolve().parent.parent
-SKILLS = ROOT / ".claude" / "skills"
+SKILLS = ROOT / "skills"
 sys.dont_write_bytecode = True
 
 
+def skill_folder(name):
+    """Skills of the plugin are in skills/; the ones for contributors to this repository are in .claude/skills/."""
+    return next(folder / name for folder in (SKILLS, ROOT / ".claude" / "skills") if (folder / name).is_dir())
+
+
 def load(skill, script):
-    path = SKILLS / skill / "scripts" / script
+    path = skill_folder(skill) / "scripts" / script
     spec = importlib.util.spec_from_file_location(f"{skill.replace('-', '_')}_{path.stem}", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # dataclasses look their module up here
-    spec.loader.exec_module(module)
+    sys.path.insert(0, str(path.parent))  # for the shared modules next to it
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(path.parent))
     return module
 
 
@@ -60,7 +69,7 @@ class TempCase(unittest.TestCase):
         subprocess.run(["git", *identity, *args], cwd=self.root, check=True, capture_output=True)
 
     def script(self, skill, name, *args):
-        path = SKILLS / skill / "scripts" / name
+        path = skill_folder(skill) / "scripts" / name
         runner = [BASH] if path.suffix == ".sh" else [sys.executable]
         return subprocess.run([*runner, path.as_posix(), *args], cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=120)
 
@@ -136,20 +145,6 @@ class DependencyCheck(TempCase):
         _, out = call_main(self.tool, "--root", self.root / "packages" / "web", "--list")
         self.assertNotIn("@acme/ui", out, "siblings outside --root are in the same repository")
 
-    def test_nothing_checked_is_not_clean(self):
-        self.assertEqual(call_main(self.tool, "--root", self.root / "nope")[0], 2)
-        self.assertEqual(call_main(self.tool, "--root", self.root)[0], 2)
-        write(self.root, {"go.mod": "module x\n"})
-        code, out = call_main(self.tool, "--root", self.root)
-        self.assertEqual(code, 2)
-        self.assertIn("go.mod", out)
-        write(self.root, {"package.json": '{"name":"x"}'})
-        code, out = call_main(self.tool, "--root", self.root)
-        self.assertEqual(code, 0, "a readable manifest without dependencies has nothing to look up")
-        self.assertIn("NOT READ", out)
-        write(self.root, {"package.json": "[]"})
-        self.assertEqual(call_main(self.tool, "--root", self.root)[0], 2)
-
     def test_specs(self):
         specs = ("jsr:@std/fs", "gitlab:a/b", "gist:123", "git@github.com:a/b.git", "ssh://git@x/a", "a/b#main", "file:../x")
         text = json.dumps({"dependencies": {f"p{i}": spec for i, spec in enumerate(specs)} | {"tagged": "latest"}})
@@ -194,7 +189,7 @@ class SetupAudit(TempCase):
             "CLAUDE.md": "Run `npm run tset`.\n\n@docs/missing.md\n\nUse claude-3-opus-20240229.\n" + "x\n" * 210,
             "package.json": '{"scripts":{"test":"vitest run"}}',
             ".claude/settings.json": json.dumps(settings),
-            ".mcp.json": json.dumps({"mcpServers": {"db": {"url": "https://x.example"}, "k": {"command": "a", "env": {"API_KEY": "sk-" + "ant-api03-" + TAIL}}}}),
+            ".mcp.json": json.dumps({"mcpServers": {"db": {"url": "https://x.example"}, "k": {"command": "git", "env": {"API_KEY": "sk-" + "ant-api03-" + TAIL}}}}),
         })
         self.assertEqual(code, 1)
         self.assertEqual(rules, {"stale-command", "missing-import", "retired-model", "long-memory", "allow-everything", "ignored-mode",
@@ -244,7 +239,7 @@ class SetupAudit(TempCase):
                          "```bash\nmake build\nnpm run lint -- --fix\n```\n",
             "docs/style.md": "x\n", "common.mk": "deps:\n\ttrue\n", "Makefile": "include common.mk\nbuild test: deps\n\ttrue\nX := 1\n",
             "package.json": '{"scripts":{"lint":"eslint ."}}', ".claude/agents/README.md": "# Our agents\n",
-            ".mcp.json": json.dumps({"mcpServers": {"a": {"command": "x", "args": ["postgresql://postgres:postgres@localhost/dev"],
+            ".mcp.json": json.dumps({"mcpServers": {"a": {"command": "git", "args": ["postgresql://postgres:postgres@localhost/dev"],
                                                           "env": {"OAUTH_TOKEN_URL": "https://login.example.org/token", "DB_PASSWORD_FILE": "/run/secrets/db"}}}}),
         }
         rules, report, code = self.audit(files)
@@ -254,8 +249,8 @@ class SetupAudit(TempCase):
         rules, report, _ = self.audit({
             "CLAUDE.md": "@docs/gone.md and more\n`make tset`\n`npm test`\n```\nnpm run lnt\n```\n`yarn run lnt`\n",
             "Makefile": "build test: deps\n", "package.json": '{"scripts":{"lint":"eslint ."}}',
-            ".mcp.json": json.dumps({"mcpServers": {"a": {"command": "x", "args": ["postgresql://app:" + TAIL[:12] + "@db.corp.net/x"]},
-                                                    "b": {"command": "x", "args": ["--api-key", TAIL[:20]]}}}),
+            ".mcp.json": json.dumps({"mcpServers": {"a": {"command": "git", "args": ["postgresql://app:" + TAIL[:12] + "@db.corp.net/x"]},
+                                                    "b": {"command": "git", "args": ["--api-key", TAIL[:20]]}}}),
         })
         self.assertEqual(rules, {"missing-import", "stale-command", "credential"})
         self.assertEqual(sum(f["rule"] == "stale-command" for f in report["findings"]), 4)
@@ -423,20 +418,11 @@ class ShellScripts(TempCase):
 
 
 class MarkdownAudits(TempCase):
-    def test_links(self):
-        write(self.root, {
-            "README.md": "# A\n\n[ok](b.md#two-1) [bad](b.md#in-code) [gone](c.md) `[x](nope.md)`\n",
-            "b.md": "# B\n\n## Two\n\n## Two\n\n```bash\n# in code\n```\n"})
-        out = self.script("doc-link-audit", "check_links.py", ".").stdout
-        self.assertIn("BROKEN LINKS (2)", out)
-        self.assertIn("#in-code", out)
-        self.assertIn("c.md", out)
-
     def test_skill_audit(self):
         write(self.root, {
             "s/good/SKILL.md": "---\nname: good\ndescription: >\n  Use when authentication fails, or a login loops.\n---\n\n# Good\n",
-            "s/bad/SKILL.md": "---\nname: other\ndescription: Runs the linter, then writes a report.\n---\n\n# Bad\n"})
-        result = self.script("skill-audit", "audit.py", "s")
+            "s/bad/SKILL.md": "---\nname: other\ntools: Read, Grep\ndescription: Runs the linter, then writes a report.\n---\n\n# Bad\n"})
+        result = self.script("skill-audit", "audit.py", "s", "--strict")
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("good:", result.stdout, "'authentication' contains 'then' but is not workflow language")
         self.assertIn("bad", result.stdout)

@@ -1,84 +1,49 @@
-# Prompt Portfolio Maintenance Guide
+# Portfolio Maintenance Guide
 
-> **Outcome-First** | **Low-Friction Selection** | **90-Day Governance**
+> **Facts Expire** | **One Decision per File** | **Fewer, Better Files**
+
+**Use this when:** maintaining this library: the regular check of versions and dates, and the decision what to keep.
 
 ## Role
 
-Maintain a high-signal prompt portfolio that prioritizes execution outcomes over prompt count.
+You keep the library true and small. A file that nobody has checked is a liability, because readers trust it.
 
 ## Protocol: REVIEW
 
-- **R**ecord usage and outcomes
-- **E**valuate overlap and drift
-- **V**alidate quality gates
-- **I**mplement keep/merge/archive actions
-- **E**xecute documentation updates
-- **W**ork in 90-day cycles
+```
+R → RUN      — All checks, before reading anything
+E → EXPIRE   — Every date and version in the version tables
+V → VERIFY   — At the official source, and write the new date
+I → INSPECT  — Overlap between files
+E → EXCLUDE  — Keep, merge, or retire; no fourth option
+W → WRITE    — Catalogs, routing table, changelog
+```
 
-## Operating Cadence
+## Phases
 
-### Monthly Review (Lightweight)
+### Phase 1: After every Claude release, and once a month
 
-- [ ] Review most-used prompts and top combinations
-- [ ] Check whether prompt descriptions still match real usage
-- [ ] Update token counts if materially changed
-- [ ] Run [`doc-link-audit`](../../../.claude/skills/doc-link-audit/SKILL.md), [`prompt-audit`](../../../.claude/skills/prompt-audit/SKILL.md), and the routing eval; fix every finding
+- [ ] Run the commands under "Commands" in [AGENTS.md](../../../AGENTS.md); every finding is fixed or explained
+- [ ] `grep -rn "hecked on" prompts/english` lists the date of each version table. Older than 90 days: check it again or delete the table
+- [ ] Look up new, deprecated, and retired models on the [deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations); update `RETIRED_IDS` and `DEPRECATED_IDS` in [prompt-audit](../../../.claude/skills/prompt-audit/SKILL.md) and the [model guide](model-selection-guide.md)
+- [ ] Read the "Dates that bind" sections of the [project types](../project-types/INDEX.md) for deadlines that have passed
 
-### Quarterly Review (Structural)
+### Phase 2: Every quarter
 
-- [ ] Check Claude Code and model claims against the official docs, and retired model IDs against the deprecations page
-- [ ] Reclassify all agent prompts: keep / merge / archive
-- [ ] Move archived prompts out of active catalog
-- [ ] Update README, prompt indexes, and quick-start mappings
-- [ ] Remove or merge low-value duplicate guidance
-- [ ] Enforce a forced decision for every prompt (no “undecided” status)
+Each prompt gets one decision and one line of reason:
 
-## Forced Decision Rules (Quarterly)
+| Decision | When | What to do |
+|---|---|---|
+| **keep** | It holds decisions, dates, or traps that a current model gets wrong without it | Check the facts |
+| **merge** | More than half of it stands in another file | Move the rest there, delete the file |
+| **retire** | A current model does the same without it, or a skill checks it better | Delete it and add a row with the replacement to [`agents/archive/INDEX.md`](../agents/archive/INDEX.md) |
 
-Every active prompt must end the quarterly review with exactly one decision:
+To decide between keep and retire, run one task with and without the file. "It is well written" is not a reason to keep it.
 
-- **keep**: unique value and active usage
-- **merge**: overlapping guidance better combined with another active prompt
-- **archive**: low usage, low differentiation, or outdated scope
+### Phase 3: Update what points at it
 
-If overlap is detected and no clear differentiation exists, default to **merge**.
-
-## Portfolio Decision Log Template
-
-Use concise, comparative rationale so decisions are traceable:
-
-| Prompt | Decision | Compare Against | One-line Rationale | Action |
-|--------|----------|-----------------|--------------------|--------|
-| `example-prompt.md` | keep | `other-prompt.md` | Higher signal for incident response with lower token cost | Keep in active index |
-| `legacy-prompt.md` | merge | `newer-prompt.md` | Duplicates workflow with weaker validation language | Merge and deprecate |
-| `old-prompt.md` | archive | `replacement-prompt.md` | Superseded by active prompt with clearer quality gate | Move to archive |
-
-## Quality Gate (Mandatory)
-
-Every active prompt must have:
-- [ ] `## Role`
-- [ ] `## Protocol / Core Loop` (or equivalent protocol section)
-- [ ] `## Phases` with actionable checklists
-- [ ] `## Remember` as final section
-- [ ] Outcome-focused language with no vague advice
-
-## No Vague Advice Rule
-
-Each recommendation must end with one of:
-- A concrete decision
-- A concrete tool
-- A concrete validation step
-
-Example:
-- Vague: "Improve performance and keep it reliable."
-- Outcome-focused: "Run EXPLAIN ANALYZE on the slow query, add a composite index on `(user_id, created_at)`, and verify p95 latency is below 120ms."
-
-## Success Metrics
-
-- Fewer prompts in active catalog without capability loss
-- Faster prompt selection from README and indexes
-- Higher task completion rate with fewer follow-up clarifications
+A moved or new prompt touches the routing table in [find-prompt](../../../skills/find-prompt/SKILL.md), both `INDEX.md` files, `README.md`, `llms.txt`, and `REPOSITORY-MAP.md`. `evals/run_routing_eval.py` and `doc-link-audit --orphans` find what you forgot.
 
 ## Remember
 
-Prioritize measurable outcomes. If a prompt does not improve decisions or execution quality, merge it or archive it.
+> **A wrong date in a trusted file does more harm than a missing one. Check it or delete it.**

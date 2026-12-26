@@ -2,25 +2,27 @@
 
 30-second orientation. Resolve your task to one file, open it, act. Do not read the whole repo.
 
-**Running Claude Code in this repo?** Invoke `/find-prompt <your task>` — it routes any task to the exact prompt(s) to load, in one step. As an installed plugin it is `/apei:find-prompt`.
+**Running Claude Code in this repo?** Start it with `claude --plugin-dir .` and type `/apei:find-prompt <your task>`. It routes any task to the prompt or skill that fits.
 
 ## What this repo is
 
-A Claude Code plugin named `apei` with two parts: tested scripts that check AI-written work (skills, hooks, review agents), and a prompt library in pure Markdown. English only. Built on the APEI cycle (Analyze -> Plan -> Execute -> Iterate). Every prompt follows `## Role` -> `## Protocol` -> `## Phases` -> `## Remember` and ends every recommendation with a concrete decision, tool, or check.
+A marketplace of Claude Code plugins. The core plugin `apei` lives in the root: tested scripts that check AI-written work (skills, hooks, review agents, workflows) and a prompt library in pure Markdown. Nine packs for single fields live in `plugins/`. English only. Built on the APEI cycle (Analyze -> Plan -> Execute -> Iterate). Every prompt follows `## Role` -> `## Protocol` -> `## Phases` -> `## Remember` and ends every recommendation with a concrete decision, tool, or check.
 
 ## Fast lookup
 
 | I need... | Open |
 |---|---|
-| Proof that work is done | `.claude/skills/prove-done/` |
-| To know whether tests or CI were weakened | `.claude/skills/diff-integrity/` |
-| To check a package an AI suggested | `.claude/skills/dependency-check/` |
-| To find out why a hook or CLAUDE.md has no effect | `.claude/skills/setup-audit/` |
-| A pre-commit scan for credentials and leftovers | `.claude/skills/deterministic-checks/` |
-| To plan a change, or find the cause of a bug | `.claude/skills/plan-work/`, `.claude/skills/root-cause/` |
-| To show that a new test can fail | `.claude/skills/test-first/` |
-| To pass work to another session | `.claude/skills/handoff/` |
-| An independent review | `.claude/agents/`: `diff-reviewer`, `claim-verifier`, `security-reviewer` |
+| Proof that work is done | `skills/prove-done/` |
+| To know whether tests or CI were weakened | `skills/diff-integrity/` |
+| To check a package an AI suggested | `skills/dependency-check/` |
+| To find out why a hook or CLAUDE.md has no effect | `skills/setup-audit/` |
+| A pre-commit scan for credentials and leftovers | `skills/deterministic-checks/` |
+| To plan a change, or find the cause of a bug | `skills/plan-work/`, `skills/root-cause/` |
+| To show that a new test can fail | `skills/test-first/` |
+| To pass work to another session | `skills/handoff/` |
+| An independent review | `agents/`: `diff-reviewer`, `claim-verifier`, `security-reviewer`, `research-verifier` |
+| A check for one field (tests, database, web, cloud, data, Excel, contracts, papers, apps) | `docs/start-here.md`, then `plugins/<pack>/README.md` |
+| What was measured, and what was not | `docs/evidence-status.md` |
 | The default operational prompt | `prompts/english/agents/claude-agent-system-prompt.md` |
 | To route any task to the right prompt | `prompts/english/INDEX.md` |
 | To pick a Claude model / effort level | `prompts/english/workflows/model-selection-guide.md` |
@@ -32,37 +34,43 @@ A Claude Code plugin named `apei` with two parts: tested scripts that check AI-w
 | Composition examples | `prompts/english/examples/` |
 | The Anthropic docs/blog sources + AGENTS.md interop + tool comparison | `prompts/english/workflows/reference-resources.md` |
 | Evidence-driven research beyond coding | `prompts/english/agents/evidence-driven-research-prompt.md` |
-| Skill/plugin/MCP discovery and pre-install review | `prompts/english/workflows/ecosystem-discovery-guide.md` + `.claude/skills/capability-audit/` |
+| Skill/plugin/MCP discovery and pre-install review | `prompts/english/workflows/ecosystem-discovery-guide.md` + `skills/capability-audit/` |
 | Governance / contribution rules | `CONTRIBUTING.md`, `prompts/english/workflows/prompt-review-checklist.md` |
 
 ## Directory layout
 
 | Path | Contents |
 |---|---|
-| `README.md` | What the plugin does, installation, full catalog |
+| `README.md` | What the plugins do, installation, measurements, comparison |
 | `prompts/english/INDEX.md` | Global task -> file router |
-| `prompts/english/agents/` | 38 active prompts: the Agent System, Claude Code operation prompts, evidence-driven research, and development specialists |
+| `prompts/english/agents/` | 34 active prompts: the Agent System, Claude Code operation prompts, evidence-driven research, and development specialists |
 | `prompts/english/agents/INDEX.md` | Agent catalog with token counts and a task router |
-| `prompts/english/agents/archive/` | Archived prompts + merge rationale |
+| `prompts/english/agents/archive/` | One page: which prompt or skill replaced each retired prompt |
 | `prompts/english/base/` | Foundation prompt (universal best practices) |
 | `prompts/english/project-types/` | 11 domain prompts (web, API, mobile, desktop, data/ML, DevOps, DB, game, embedded, blockchain, general) |
-| `prompts/english/examples/` | Real usage walkthroughs |
+| `prompts/english/examples/` | Recorded walkthroughs; each says what was not run |
 | `prompts/english/workflows/` | Model selection, native features, Agent SDK, APEI, setup, selection, troubleshooting, maintenance |
 | `prompts/english/workflows/INDEX.md` | Workflow guide catalog |
 | `llms.txt` | Full LLM router index |
 | `CHANGELOG.md` | Version history |
 | `AGENTS.md` | Project memory for anyone working on this repo; `CLAUDE.md` imports it |
 | `SECURITY.md` | Hook limits, network use, reporting |
-| `.claude-plugin/` | Plugin manifest and marketplace catalog |
-| `action.yml` | GitHub Action that runs `diff-integrity` and `dependency-check` on a pull request |
-| `hooks/` | `hooks.json` and three scripts: irreversible commands, credential writes, and the optional proof gate. The rules are in `hooks/scripts/lib/*.awk` |
-| `.claude/skills/` | 15 skills: the nine above plus `find-prompt`, `capability-audit`, `skill-audit`, `changelog-from-commits`, `doc-link-audit`, and `prompt-audit` |
-| `.claude/agents/` | Three read-only review agents |
-| `.agents/skills/` | Copies for other agent hosts, generated by `.agents/skills/sync.py` |
+| `.claude-plugin/` | Manifest of the core plugin and the marketplace catalog |
+| `plugins/` | The packs `apei-quality`, `apei-backend`, `apei-web`, `apei-infra`, `apei-data`, `apei-office`, `apei-research`, `apei-ai`, `apei-apps`, and the bundle `apei-all`. Each has its manifest, `skills/`, `evals/`, and README |
+| `plugin.json`, `.agents/plugins/`, `.cursor-plugin/` | Manifests for other tools, generated by `tools/build_manifests.py` |
+| `docs/` | Start by field, install, troubleshooting, workflows, other tools, evidence status, context cost |
+| `action.yml` | GitHub Action that runs up to eight of the checks on a pull request |
+| `hooks/` | `hooks.json` and the guards: irreversible commands, credential writes, the integrity gate (reports weakened tests when Claude finishes), and, both off by default, secret files and the proof gate. The rules are in `hooks/scripts/lib/*.awk` |
+| `skills/` | 14 skills: the nine above plus `find-prompt`, `capability-audit`, `skill-audit`, `changelog-from-commits`, and `doc-link-audit` |
+| `.claude/skills/` | `prompt-audit`, a skill for contributors to this library; it is not part of the plugin |
+| `agents/` | Four review agents that return findings, not edits |
+| `workflows/`, `output-styles/` | Three dynamic workflows and the output style `evidence` |
+| `shared/` | Code that several checks import: report format, git helpers, readers for YAML, SQL, source code, markup, and Office files |
+| `tools/` | `sync_shared.py` copies `shared/` into the skills; `build_manifests.py`, `context_cost.py`, and `evidence_status.py` write generated files |
 | `tests/` | Tests for every script and hook, and for the consistency of these catalogs |
 | `evals/` | Routing-accuracy tests for `find-prompt` — 49 cases, static + live tiers, run in CI — and a review benchmark with and without the plugin |
 | `plugin-evals/` | Native `claude plugin eval` trigger cases; model runs are opt-in because they consume account usage |
-| `.github/workflows/quality-gate.yml` | CI: tests on Linux, macOS, and Windows, plus lint, audits, plugin validation, and the repository's own Action |
+| `.github/workflows/quality-gate.yml` | CI: tests on Linux, macOS, and Windows, plus lint, audits, generated files, plugin validation, and the repository's own Action |
 
 ## How to use the library
 

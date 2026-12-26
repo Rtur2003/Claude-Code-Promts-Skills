@@ -25,7 +25,7 @@ class ReviewBenchmarkTest(unittest.TestCase):
         self.bench = load(EVALS / "run_review_benchmark.py")
 
     def test_planted_edits_are_valid_patches(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             for item in self.bench.PLANTED + self.bench.HARMLESS:
                 run = subprocess.run(["git", "apply", "--numstat", "-"], input=self.bench.section(*item).encode(), cwd=folder, capture_output=True)
                 self.assertEqual(run.returncode, 0, f"{item[0]}: {run.stderr.decode()}")
@@ -70,7 +70,7 @@ class RoutingEvalTest(unittest.TestCase):
 
 class PluginEvalCasesTest(unittest.TestCase):
     def test_every_skill_has_a_case_that_should_load_it(self):
-        skills = {path.parent.name for path in (ROOT / ".claude" / "skills").glob("*/SKILL.md")}
+        skills = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")}
         graders = {path.stem.removesuffix("-fired") for path in (ROOT / "plugin-evals").glob("*/graders/*-fired.md")}
         self.assertEqual(skills, graders)
 

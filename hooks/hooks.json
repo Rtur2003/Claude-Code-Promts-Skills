@@ -1,5 +1,5 @@
 {
-  "description": "Blocks irreversible commands and credential writes; optional evidence gate before finishing.",
+  "description": "Blocks irreversible commands and credential writes; shows a change that weakens a check when Claude finishes; optional guard for reading secrets and evidence gate.",
   "hooks": {
     "PreToolUse": [
       {
@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block-destructive-commands.sh\"",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block-destructive-commands.sh\"; $input | powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/without-bash.ps1\" block-destructive-commands",
             "timeout": 30,
             "onFailure": "block",
             "statusMessage": "Checking for irreversible commands"
@@ -15,14 +15,44 @@
         ]
       },
       {
-        "matcher": "Write|Edit|NotebookEdit",
+        "matcher": "Write|Edit|NotebookEdit|Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block-secret-writes.sh\"",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block-secret-writes.sh\"; $input | powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/without-bash.ps1\" block-secret-writes",
             "timeout": 30,
             "onFailure": "block",
             "statusMessage": "Checking for credentials"
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Grep|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block-secret-reads.sh\"; $input | powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/without-bash.ps1\" block-secret-reads",
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PreSkillShellCommand": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block-destructive-commands.sh\"; $input | powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/without-bash.ps1\" block-destructive-commands",
+            "timeout": 30,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block-secret-reads.sh\"; $input | powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/without-bash.ps1\" block-secret-reads",
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       }
@@ -33,7 +63,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/proof-gate.sh\"",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/proof-gate.sh\"; exit 0",
             "timeout": 30,
             "async": true
           }
@@ -46,7 +76,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/proof-gate.sh\"",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/proof-gate.sh\"; exit 0",
             "timeout": 30,
             "async": true
           }
@@ -58,8 +88,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/proof-gate.sh\"",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/proof-gate.sh\"; exit 0",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "exec bash \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/integrity-gate.sh\"; exit 0",
+            "timeout": 15
           }
         ]
       }

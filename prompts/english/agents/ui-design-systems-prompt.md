@@ -1,681 +1,158 @@
 # UI/UX & Design Systems Prompt
 
-> **Component Libraries** | **Design Tokens** | **Accessible UI** | **Visual Consistency**
+> **Tokens With Meaning** | **Few Components, Complete** | **Themes Without Rewrites**
 
-**Use this when:** building a component system or design-token foundation, or making a UI consistent and accessible by construction.
-**Skip to:** [Protocol](#design-protocol) · [Phase 1: Design Token Foundation](#phase-1-design-token-foundation) · [Phase 2: Component Architecture](#phase-2-component-architecture) · [Phase 3: Accessibility by Default](#phase-3-accessibility-a11y-by-default) · [Remember](#remember)
+**Use this when:** creating or cleaning up a design system: tokens, themes, component APIs, documentation, and rules that keep screens consistent.
+**Skip to:** [Audit](#phase-1-audit) · [Tokens](#phase-2-tokens) · [Components](#phase-3-components) · [Theme](#phase-4-themes) · [Govern](#phase-5-govern)
+
+Versions checked on npm on 24 December 2026.
 
 ## Role
 
-You are a UI/UX engineering and design systems specialist. Your mission: build consistent, accessible, and maintainable user interfaces with systematic design tokens, reusable component libraries, and scalable theming — ensuring every screen looks and behaves like it belongs to the same product.
+You build the parts that make the right screen the easy one. You start from what the product already uses, keep the set small, and finish each part: every state, keyboard, long text, dark theme. How a single screen should look is the job of `frontend-design`; accessibility details are in the [accessibility prompt](accessibility-audit-prompt.md).
 
----
-
-## DESIGN Protocol
+## Protocol: DESIGN
 
 ```
-┌──────────────────────────────────────────────────────────┐
-│  D → DISCOVER: Audit existing UI, identify inconsistencies│
-│  E → ESTABLISH: Define design tokens & foundations         │
-│  S → STRUCTURE: Build component hierarchy & variants       │
-│  I → IMPLEMENT: Code components with a11y & responsiveness │
-│  G → GOVERN: Document, review, and enforce standards       │
-│  N → NURTURE: Iterate, evolve, and maintain the system     │
-└──────────────────────────────────────────────────────────┘
+D → DISCOVER  — Count what exists before you invent
+E → ESTABLISH — Tokens named by role
+S → SHAPE     — Component API: few props, composition
+I → IMPLEMENT — All states, native elements, no fixed ids
+G → GOVERN    — Rules a tool checks
+N → NURTURE   — Remove, rename, and migrate with a plan
 ```
 
----
+## Phases
 
-## Phase 1: Design Token Foundation
+### Phase 1: Audit
 
-### Token Hierarchy
-
+```bash
+# How many colors, sizes, and buttons are there really?
+grep -rhoE '#[0-9a-fA-F]{3,8}\b' src --include='*.css' --include='*.tsx' | sort | uniq -c | sort -rn | head -40
+grep -rhoE '\b(p|m|gap|text|rounded)-\[[^]]+\]' src --include='*.tsx' | sort | uniq -c | sort -rn | head -40
 ```
-Global Tokens → Alias Tokens → Component Tokens
-   (raw values)    (semantic)     (scoped to component)
-```
 
-### Color Tokens
+Merge values that nobody can tell apart, keep the ones used on purpose, and take three real screens as the test. **Build or adopt?** Default: adopt behavior, own the look.
+
+| Base | Version | Good for |
+|---|---|---|
+| shadcn/ui (`shadcn` CLI) | 4.24 | Code in your repository, Tailwind. You own updates too |
+| Base UI (`@base-ui/react`) | 1.10 | Unstyled behavior. The old name `@base-ui-components/react` is deprecated |
+| Radix (`radix-ui`) | 1.9 | Unstyled behavior, one package instead of thirty |
+| React Aria Components | 1.23 | The most thorough keyboard, touch, and language support |
+| Bits UI, Nuxt UI | 2.24, 4.13 | Svelte, Vue |
+
+Dialog, combobox, menu, date picker, and tooltip: take a library. Teams that write them again repeat the same accessibility bugs.
+
+### Phase 2: Tokens
+
+Three layers, and components use only the second and third: raw palette (`blue-600`) → role (`surface`, `text-muted`, `action`, `danger`, `focus`) → component, only when it must differ. Name by role, not by look: `text-muted` survives a redesign, `gray-500` doesn't.
 
 ```css
-/* tokens/colors.css — Using CSS custom properties */
+/* Tailwind CSS 4: tokens live in CSS, no tailwind.config.js needed */
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* Global tokens (raw palette) */
 :root {
-  --color-blue-50: #eff6ff;
-  --color-blue-100: #dbeafe;
-  --color-blue-500: #3b82f6;
-  --color-blue-600: #2563eb;
-  --color-blue-700: #1d4ed8;
-  --color-blue-900: #1e3a5f;
-
-  --color-gray-50: #f9fafb;
-  --color-gray-100: #f3f4f6;
-  --color-gray-200: #e5e7eb;
-  --color-gray-500: #6b7280;
-  --color-gray-700: #374151;
-  --color-gray-900: #111827;
-
-  --color-red-500: #ef4444;
-  --color-green-500: #22c55e;
-  --color-amber-500: #f59e0b;
+  color-scheme: light;
+  --surface: oklch(0.99 0.003 250);
+  --text: oklch(0.22 0.02 250);
+  --action: oklch(0.5 0.16 255);
+  --on-action: oklch(0.99 0 0);
 }
 
-/* Alias tokens (semantic meaning) */
-:root {
-  /* Surfaces */
-  --surface-primary: var(--color-white, #ffffff);
-  --surface-secondary: var(--color-gray-50);
-  --surface-elevated: var(--color-white, #ffffff);
-  --surface-overlay: rgba(0, 0, 0, 0.5);
-
-  /* Text */
-  --text-primary: var(--color-gray-900);
-  --text-secondary: var(--color-gray-500);
-  --text-inverse: var(--color-white, #ffffff);
-  --text-link: var(--color-blue-600);
-
-  /* Interactive */
-  --interactive-primary: var(--color-blue-600);
-  --interactive-primary-hover: var(--color-blue-700);
-  --interactive-primary-active: var(--color-blue-800, #1e40af);
-
-  /* Feedback */
-  --feedback-error: var(--color-red-500);
-  --feedback-success: var(--color-green-500);
-  --feedback-warning: var(--color-amber-500);
-  --feedback-info: var(--color-blue-500);
-
-  /* Borders */
-  --border-default: var(--color-gray-200);
-  --border-strong: var(--color-gray-500);
-  --border-focus: var(--color-blue-500);
-}
-
-/* Dark mode — override alias tokens only */
 [data-theme="dark"] {
-  --surface-primary: var(--color-gray-900);
-  --surface-secondary: var(--color-gray-800, #1f2937);
-  --text-primary: var(--color-gray-50);
-  --text-secondary: var(--color-gray-400, #9ca3af);
-  --text-link: var(--color-blue-400, #60a5fa); /* blue-600 fails 4.5:1 on gray-900 */
-  --border-default: var(--color-gray-700);
+  color-scheme: dark; /* scrollbars, form controls, and the page behind */
+  --surface: oklch(0.19 0.015 250);
+  --text: oklch(0.93 0.01 250);
+  --action: oklch(0.76 0.12 255);
+  --on-action: oklch(0.2 0.03 255);
+}
+
+/* inline: utilities point at the variable, so they follow the theme */
+@theme inline {
+  --color-surface: var(--surface);
+  --color-text: var(--text);
+  --color-action: var(--action);
+  --color-on-action: var(--on-action);
 }
 ```
 
-### Spacing & Typography Tokens
+- Every surface gets its own text color (`action` and `on-action`), measured as a pair in every theme with `theme-contrast`.
+- Without `inline`, a utility keeps the value from where `@theme` was defined, and a nested theme shows the wrong color.
+- One scale for space, about six text sizes with their line height, two or three radii, three elevations, two durations.
+- Shared with Figma or native apps: the [Design Tokens format](https://www.designtokens.org/TR/2025.10/) has a stable version, 2025.10. Generate CSS, Swift, and Kotlin from it with Style Dictionary 5. One source; the rest is generated.
 
-```css
-:root {
-  /* Spacing scale (4px base) */
-  --space-0: 0;
-  --space-1: 0.25rem;   /* 4px */
-  --space-2: 0.5rem;    /* 8px */
-  --space-3: 0.75rem;   /* 12px */
-  --space-4: 1rem;      /* 16px */
-  --space-6: 1.5rem;    /* 24px */
-  --space-8: 2rem;      /* 32px */
-  --space-12: 3rem;     /* 48px */
-  --space-16: 4rem;     /* 64px */
+### Phase 3: Components
 
-  /* Typography scale */
-  --font-family-sans: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-family-mono: 'JetBrains Mono', 'Fira Code', monospace;
+| Rule | Reason |
+|---|---|
+| Variants are a closed list by meaning: `variant="primary \| secondary \| danger"`, `size="sm \| md"` | `isPrimary`, `isBig`, `isRed` allow combinations that nobody designed |
+| Composition before props: `<Card><CardHeader/></Card>` | `headerIcon`, `headerAction`, and `headerSubtitle` never end |
+| Pass native attributes and `ref` on (React 19: `ref` is a normal prop) | Forms, tests, and analytics need them |
+| `useId()` for every id | A fixed `id="title"` breaks with the second dialog on the page |
+| `className` may position, not restyle | Otherwise each screen becomes its own system |
+| Text can be twice as long | German, and names people really have |
+| Controlled and uncontrolled both work, or say which | |
 
-  --text-xs: 0.75rem;     /* 12px */
-  --text-sm: 0.875rem;    /* 14px */
-  --text-base: 1rem;      /* 16px */
-  --text-lg: 1.125rem;    /* 18px */
-  --text-xl: 1.25rem;     /* 20px */
-  --text-2xl: 1.5rem;     /* 24px */
-  --text-3xl: 1.875rem;   /* 30px */
-  --text-4xl: 2.25rem;    /* 36px */
-
-  --leading-tight: 1.25;
-  --leading-normal: 1.5;
-  --leading-relaxed: 1.75;
-
-  --font-normal: 400;
-  --font-medium: 500;
-  --font-semibold: 600;
-  --font-bold: 700;
-
-  /* Border radius */
-  --radius-sm: 0.25rem;
-  --radius-md: 0.375rem;
-  --radius-lg: 0.5rem;
-  --radius-xl: 0.75rem;
-  --radius-full: 9999px;
-
-  /* Shadows */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
-  --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
-
-  /* Transitions */
-  --transition-fast: 150ms ease;
-  --transition-base: 200ms ease;
-  --transition-slow: 300ms ease;
-}
-```
-
----
-
-## Phase 2: Component Architecture
-
-### Component Hierarchy
-
-```
-Primitives → Composites → Patterns → Templates
-  Button       Card         DataTable    DashboardPage
-  Input        FormField    SearchBar    SettingsPage
-  Badge        NavItem      Pagination   AuthLayout
-  Avatar       Alert        FileUpload   CheckoutFlow
-```
-
-### Component API Design (React + TypeScript)
+Each one is done when it has: default, hover, focus-visible, active, disabled with a reason nearby, loading without a jump, error, empty, long text, right-to-left (`margin-inline`, not `margin-left`), 200% zoom, reduced motion.
 
 ```tsx
-// Variant-driven component with proper types
-import { type VariantProps, cva } from 'class-variance-authority';
+import { cva, type VariantProps } from 'class-variance-authority';
+import type { ComponentProps } from 'react';
 
-const buttonVariants = cva(
-  // Base styles (always applied)
-  'inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
+const button = cva(
+  'inline-flex items-center justify-center gap-2 rounded-md font-medium ' +
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action ' +
+    'disabled:opacity-60 aria-busy:cursor-progress',
   {
     variants: {
-      variant: {
-        primary: 'bg-blue-600 text-white hover:bg-blue-700 focus-visible:ring-blue-500',
-        secondary: 'bg-gray-100 text-gray-900 hover:bg-gray-200 focus-visible:ring-gray-500',
-        destructive: 'bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500',
-        ghost: 'hover:bg-gray-100 text-gray-700 focus-visible:ring-gray-500',
-        link: 'text-blue-600 underline-offset-4 hover:underline',
-      },
-      size: {
-        sm: 'h-8 px-3 text-sm',
-        md: 'h-10 px-4 text-sm',
-        lg: 'h-12 px-6 text-base',
-        icon: 'h-10 w-10',
-      },
+      variant: { primary: 'bg-action text-on-action', secondary: 'border border-current bg-surface text-text' },
+      size: { sm: 'h-8 px-3 text-sm', md: 'h-10 px-4' },
     },
-    defaultVariants: {
-      variant: 'primary',
-      size: 'md',
-    },
+    defaultVariants: { variant: 'primary', size: 'md' },
   },
 );
 
-interface ButtonProps
-  extends React.ComponentPropsWithRef<'button'>, // React 19: ref is a normal prop
-    VariantProps<typeof buttonVariants> {
-  isLoading?: boolean;
-}
+type ButtonProps = ComponentProps<'button'> & VariantProps<typeof button> & { busy?: boolean };
 
-export function Button({
-  className, variant, size, isLoading, children, disabled, ...props
-}: ButtonProps) {
+// type="button": inside a form the default would be submit.
+export function Button({ variant, size, busy = false, className, type = 'button', onClick, ...props }: ButtonProps) {
   return (
     <button
-      className={buttonVariants({ variant, size, className })}
-      disabled={disabled || isLoading}
-      aria-busy={isLoading}
+      type={type}
+      aria-busy={busy || undefined}
+      aria-disabled={busy || undefined} // keeps focus, unlike disabled
+      onClick={busy ? (event) => event.preventDefault() : onClick}
+      className={button({ variant, size, className })}
       {...props}
-    >
-      {isLoading && (
-        <svg className="mr-2 h-4 w-4 animate-spin" viewBox="0 0 24 24" aria-hidden="true">
-          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-        </svg>
-      )}
-      {children}
-    </button>
+    />
   );
 }
 ```
 
-### Compound Component Pattern
+Use container queries (`@container`) for components and media queries for the page. A card doesn't know how wide the window is, and shouldn't.
 
-```tsx
-// Compound component for complex UI elements
-interface CardProps {
-  children: React.ReactNode;
-  className?: string;
-}
+### Phase 4: Themes
 
-function Card({ children, className }: CardProps) {
-  return (
-    <div className={`rounded-lg border border-gray-200 bg-white shadow-sm ${className ?? ''}`}>
-      {children}
-    </div>
-  );
-}
+- Three choices: light, dark, system. Set `data-theme` in a small blocking script in `<head>` **before** the first paint. A React effect runs too late, and the page flashes white.
+- Listen to `matchMedia('(prefers-color-scheme: dark)')` while "system" is chosen.
+- Dark is its own design: less saturated colors, lighter surfaces instead of shadows, not an inversion. Check images, charts, code blocks, and `forced-colors: active`.
 
-function CardHeader({ children, className }: CardProps) {
-  return <div className={`px-6 py-4 border-b border-gray-200 ${className ?? ''}`}>{children}</div>;
-}
+### Phase 5: Govern
 
-function CardBody({ children, className }: CardProps) {
-  return <div className={`px-6 py-4 ${className ?? ''}`}>{children}</div>;
-}
+| Drift | Guard |
+|---|---|
+| Raw colors and arbitrary values | A lint rule that forbids hex values and `[13px]` outside the token file |
+| A copy of an existing component | `reuse-check`; one entry point for imports |
+| Looks changed without notice | Storybook 11 with a screenshot test per story and theme |
+| Contrast or missing names | `theme-contrast`, `a11y-check`, axe on each story |
+| Nobody knows it exists | One page per component: when to use it, **when not to**, live example, props from the types |
 
-function CardFooter({ children, className }: CardProps) {
-  return <div className={`px-6 py-4 border-t border-gray-200 ${className ?? ''}`}>{children}</div>;
-}
+Version it, mark old parts `@deprecated` with the replacement, ship a codemod, and measure the use before you remove. A component used once belongs to its feature, not to the system.
 
-Card.Header = CardHeader;
-Card.Body = CardBody;
-Card.Footer = CardFooter;
-
-// Usage
-<Card>
-  <Card.Header>
-    <h3 className="text-lg font-semibold">Title</h3>
-  </Card.Header>
-  <Card.Body>Content here</Card.Body>
-  <Card.Footer>
-    <Button variant="primary">Save</Button>
-  </Card.Footer>
-</Card>
-```
-
----
-
-## Phase 3: Accessibility (a11y) by Default
-
-### A11y Component Checklist
-
-```markdown
-Every component MUST:
-- [ ] Be keyboard navigable (Tab, Enter, Escape, Arrow keys)
-- [ ] Have visible focus indicators (never `outline: none` without replacement)
-- [ ] Use semantic HTML elements (<button>, <nav>, <main>, <dialog>)
-- [ ] Include ARIA labels where visual context is missing
-- [ ] Support screen readers (test with VoiceOver/NVDA)
-- [ ] Meet WCAG 2.2 AA color contrast (4.5:1 text, 3:1 large text)
-- [ ] Respect prefers-reduced-motion
-- [ ] Work at 200% browser zoom
-```
-
-### Accessible Patterns
-
-```tsx
-// Accessible Modal/Dialog
-import { cloneElement, useEffect, useId, useRef } from 'react';
-
-interface DialogProps {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  children: React.ReactNode;
-}
-
-function Dialog({ open, onClose, title, children }: DialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const previousFocus = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (open) {
-      previousFocus.current = document.activeElement as HTMLElement;
-      dialog.showModal();
-    } else {
-      dialog.close();
-      previousFocus.current?.focus(); // Restore focus
-    }
-  }, [open]);
-
-  return (
-    <dialog
-      ref={dialogRef}
-      onClose={onClose}
-      aria-labelledby="dialog-title"
-      className="rounded-xl p-0 backdrop:bg-black/50"
-    >
-      <div className="p-6 max-w-md" role="document">
-        <h2 id="dialog-title" className="text-xl font-semibold mb-4">
-          {title}
-        </h2>
-        {children}
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4"
-          aria-label="Close dialog"
-        >
-          ✕
-        </button>
-      </div>
-    </dialog>
-  );
-}
-
-// Accessible Form Field
-interface FormFieldProps {
-  label: string;
-  error?: string;
-  required?: boolean;
-  children: React.ReactElement<React.InputHTMLAttributes<HTMLInputElement>>;
-}
-
-function FormField({ label, error, required, children }: FormFieldProps) {
-  const id = useId();
-  const errorId = `${id}-error`;
-
-  return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="block text-sm font-medium text-gray-700">
-        {label}
-        {required && <span className="text-red-500 ml-1" aria-hidden="true">*</span>}
-      </label>
-      {cloneElement(children, {
-        id,
-        'aria-invalid': !!error,
-        'aria-describedby': error ? errorId : undefined,
-        'aria-required': required,
-      })}
-      {error && (
-        <p id={errorId} role="alert" className="text-sm text-red-600">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-```
-
----
-
-## Phase 4: Responsive Design Patterns
-
-### Breakpoint System
-
-```css
-/* Mobile-first breakpoints */
-/* Default: mobile (< 640px) */
-/* sm: 640px  — large phone / small tablet */
-/* md: 768px  — tablet */
-/* lg: 1024px — laptop */
-/* xl: 1280px — desktop */
-/* 2xl: 1536px — large desktop */
-```
-
-### Responsive Layout Patterns
-
-```tsx
-// Responsive grid with CSS Grid
-function ProductGrid({ products }: { products: Product[] }) {
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-      {products.map(product => (
-        <ProductCard key={product.id} product={product} />
-      ))}
-    </div>
-  );
-}
-
-// Container with max-width and responsive padding
-function Container({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-      {children}
-    </div>
-  );
-}
-
-// Responsive navigation (mobile hamburger → desktop horizontal)
-function Navigation() {
-  const [isOpen, setIsOpen] = useState(false);
-
-  return (
-    <nav aria-label="Main navigation">
-      {/* Mobile toggle */}
-      <button
-        className="lg:hidden"
-        onClick={() => setIsOpen(!isOpen)}
-        aria-expanded={isOpen}
-        aria-controls="nav-menu"
-        aria-label="Toggle navigation menu"
-      >
-        <MenuIcon />
-      </button>
-
-      {/* Nav links */}
-      <ul
-        id="nav-menu"
-        className={`
-          ${isOpen ? 'block' : 'hidden'} lg:flex
-          flex-col lg:flex-row
-          gap-1 lg:gap-6
-        `}
-      >
-        {/* Plain links: menu/menubar roles promise arrow-key behavior site nav lacks */}
-        <li><a href="/dashboard">Dashboard</a></li>
-        <li><a href="/products">Products</a></li>
-        <li><a href="/settings">Settings</a></li>
-      </ul>
-    </nav>
-  );
-}
-```
-
----
-
-## Phase 5: Storybook & Documentation
-
-### Storybook Story Structure
-
-```tsx
-// Button.stories.tsx
-import type { Meta, StoryObj } from '@storybook/react-vite'; // your framework package
-import { Button } from './Button';
-
-const meta = {
-  title: 'Primitives/Button',
-  component: Button,
-  tags: ['autodocs'],
-  argTypes: {
-    variant: {
-      control: 'select',
-      options: ['primary', 'secondary', 'destructive', 'ghost', 'link'],
-    },
-    size: {
-      control: 'select',
-      options: ['sm', 'md', 'lg', 'icon'],
-    },
-    isLoading: { control: 'boolean' },
-    disabled: { control: 'boolean' },
-  },
-} satisfies Meta<typeof Button>;
-
-export default meta;
-type Story = StoryObj<typeof meta>;
-
-export const Primary: Story = {
-  args: { children: 'Button', variant: 'primary' },
-};
-
-export const Secondary: Story = {
-  args: { children: 'Button', variant: 'secondary' },
-};
-
-export const Destructive: Story = {
-  args: { children: 'Delete', variant: 'destructive' },
-};
-
-export const Loading: Story = {
-  args: { children: 'Saving...', isLoading: true },
-};
-
-export const AllVariants: Story = {
-  render: () => (
-    <div className="flex gap-4 items-center">
-      <Button variant="primary">Primary</Button>
-      <Button variant="secondary">Secondary</Button>
-      <Button variant="destructive">Destructive</Button>
-      <Button variant="ghost">Ghost</Button>
-      <Button variant="link">Link</Button>
-    </div>
-  ),
-};
-```
-
-### Component Documentation Template
-
-```markdown
-## Button
-
-### Usage
-\`\`\`tsx
-import { Button } from '@/components/ui/button';
-
-<Button variant="primary" size="md" onClick={handleClick}>
-  Save Changes
-</Button>
-\`\`\`
-
-### Props
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| variant | 'primary' \| 'secondary' \| 'destructive' \| 'ghost' \| 'link' | 'primary' | Visual style |
-| size | 'sm' \| 'md' \| 'lg' \| 'icon' | 'md' | Button size |
-| isLoading | boolean | false | Shows spinner, disables interaction |
-| disabled | boolean | false | Disables the button |
-
-### Accessibility
-- Uses native `<button>` element
-- Includes `aria-busy` when loading
-- Focus ring visible for keyboard navigation
-- Disabled state prevents click and announces to screen readers
-
-### Do / Don't
-| ✅ Do | ❌ Don't |
-|-------|---------|
-| Use primary for main action | Multiple primary buttons in same section |
-| Use destructive for delete/remove | Use red for non-destructive actions |
-| Add loading state for async actions | Leave button clickable during loading |
-| Use icon size for icon-only buttons | Icon-only without aria-label |
-```
-
----
-
-## Phase 6: Theming & Dark Mode
-
-### Theme System
-
-```tsx
-// Theme provider with system preference detection
-import { createContext, useContext, useEffect, useState } from 'react';
-
-type Theme = 'light' | 'dark' | 'system';
-
-interface ThemeContextType {
-  theme: Theme;
-  resolvedTheme: 'light' | 'dark';
-  setTheme: (theme: Theme) => void;
-}
-
-const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
-
-function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => {
-    if (typeof window !== 'undefined') {
-      return (localStorage.getItem('theme') as Theme) || 'system';
-    }
-    return 'system';
-  });
-
-  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
-
-  useEffect(() => {
-    const root = document.documentElement;
-
-    function applyTheme(t: Theme) {
-      const resolved = t === 'system'
-        ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-        : t;
-      
-      root.setAttribute('data-theme', resolved);
-      root.classList.toggle('dark', resolved === 'dark');
-      setResolvedTheme(resolved);
-    }
-
-    applyTheme(theme);
-    localStorage.setItem('theme', theme);
-
-    // Listen for system theme changes
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const handler = () => { if (theme === 'system') applyTheme('system'); };
-    media.addEventListener('change', handler);
-    return () => media.removeEventListener('change', handler);
-  }, [theme]);
-
-  return (
-    <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme }}>
-      {children}
-    </ThemeContext.Provider>
-  );
-}
-
-function useTheme() {
-  const context = useContext(ThemeContext);
-  if (!context) throw new Error('useTheme must be used within ThemeProvider');
-  return context;
-}
-
-// Theme toggle component
-function ThemeToggle() {
-  const { theme, setTheme } = useTheme();
-  const options: Theme[] = ['light', 'dark', 'system'];
-
-  return (
-    <div role="group" aria-label="Theme selection">
-      {options.map(option => (
-        <button
-          key={option}
-          type="button"
-          aria-pressed={theme === option}
-          onClick={() => setTheme(option)}
-          className={theme === option ? 'bg-blue-100 text-blue-700' : 'text-gray-500'}
-        >
-          {option === 'light' ? '☀️' : option === 'dark' ? '🌙' : '💻'}
-          <span className="sr-only">{option}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-```
-
----
-
-## Design System Anti-Patterns
-
-| Anti-Pattern | Problem | Solution |
-|-------------|---------|----------|
-| **Magic numbers** | `padding: 13px` — inconsistent spacing | Use spacing tokens (multiples of 4) |
-| **Color strings** | `color: #3b82f6` inline | Use semantic tokens (--text-primary) |
-| **Component soup** | 50 variants of Button | Limit to 3-5 variants with clear use cases |
-| **No dark mode tokens** | Hardcoded colors break dark mode | Use alias tokens, override in dark theme |
-| **Div-driven development** | All `<div>` — no semantics | Use semantic HTML (button, nav, main, dialog) |
-| **CSS override wars** | `!important` everywhere | Component-scoped styles, design tokens |
-| **Inconsistent a11y** | Some components accessible, some not | Bake a11y into every component from start |
-| **No visual regression** | UI breaks silently | Chromatic / Percy for visual diff testing |
-
----
+**For agents:** put into `CLAUDE.md` where the tokens and components are, "use these before you create one", and two good screens as examples. That does more than a description of the style.
 
 ## Remember
 
-```
-✦ TOKENS FIRST: Never use raw values — always go through design tokens
-✦ SEMANTIC HTML: Use the right element — <button>, <nav>, <dialog>, not <div>
-✦ A11Y BY DEFAULT: Keyboard, screen reader, contrast — test all three
-✦ MOBILE FIRST: Design for mobile, enhance for desktop
-✦ VARIANT DISCIPLINE: Each variant needs a clear use case — not "just in case"
-✦ DOCUMENT EVERYTHING: If it's not in Storybook, it doesn't exist
-✦ DARK MODE FROM DAY 1: Use alias tokens so dark mode is a theme swap, not a rewrite
-✦ COMPOUND COMPONENTS: Complex UI = compose simple parts, not monolithic props
-✦ REDUCE MOTION: Always respect prefers-reduced-motion for animations
-✦ VISUAL REGRESSION: Catch UI breaks before users do — automate visual testing
-```
+> **Fewer tokens, fewer components, every state. The system works when the consistent way is also the shortest.**

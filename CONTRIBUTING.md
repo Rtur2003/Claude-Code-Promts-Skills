@@ -12,7 +12,7 @@ This repository is **English-only**. Prompts are pure Markdown. Scripts live ins
 | False positives and missed cases | The exact command or diff, and what the script or hook said |
 | Improvements | Better structure, clarity, outcome quality |
 | Examples | Real-world APEI walkthroughs |
-| Maintenance | Link fixes, catalog cleanup, archive actions |
+| Maintenance | Link fixes, catalog cleanup, retiring prompts |
 
 ## Prompt Quality Standard
 
@@ -28,7 +28,7 @@ Every prompt must contain:
 
 Project-type prompts (`prompts/english/project-types/`) may keep their `## Overview` opener; the `## Role` and protocol sections are still required.
 
-The routing table in `.claude/skills/find-prompt/SKILL.md` must have a row for every prompt.
+The routing table in `skills/find-prompt/SKILL.md` must have a row for every prompt.
 
 ### No Vague Advice Rule
 
@@ -48,20 +48,22 @@ Use this measurable checklist for prompt reviews:
 
 ## Script Standard
 
-- Exit 0 = clean, 1 = finding, 2 = nothing was checked. A script that could not do its job must not look like a pass.
+- Exit 0 = clean, 1 = finding, 2 = something was not checked, also when it is one file of many. A script that could not do its whole job must not look like a pass.
 - Every rule has a test for what it catches and a test for ordinary code it must leave alone.
 - Document the limits in `SKILL.md`. Never print a credential.
-- After editing a skill, run `python3 .agents/skills/sync.py`.
+- After editing a file in `shared/`, run `python3 tools/sync_shared.py`.
+- A new check needs a run on real projects that were not used to tune it. Publish the numbers, also the bad ones, in the skill's "Measured" section.
+- A new skill belongs in a pack under `plugins/` unless almost every user needs it. `python3 tools/context_cost.py --check` enforces a budget.
 
 The full rules are in [AGENTS.md](AGENTS.md).
 
-## Archive Workflow
+## Retiring a Prompt
 
 If a prompt is low-value or overlapping:
-1. Classify as keep / merge / archive
-2. Move to `prompts/english/agents/archive/`
-3. Update active indexes and README
-4. Add rationale to archive index
+1. Classify as keep / merge / retire
+2. Move what is worth keeping into the prompt or skill that replaces it, and delete the file
+3. Add a row with the replacement to `prompts/english/agents/archive/INDEX.md`
+4. Update the active indexes, the routing table, `llms.txt`, and the README
 
 ## Required PR Checklist
 
@@ -71,7 +73,7 @@ Complete the items that apply:
 - [ ] No spelling or grammar errors
 - [ ] Internal relative links resolve
 - [ ] Hypothetical example paths are plain code literals (not Markdown links)
-- [ ] Catalog/index entries are updated (`README.md`, both INDEX files, `prompts/english/workflows/INDEX.md`, `project-types/INDEX.md`)
+- [ ] Catalog/index entries are updated (both INDEX files, `prompts/english/workflows/INDEX.md`, `project-types/INDEX.md`)
 - [ ] `llms.txt` and `REPOSITORY-MAP.md` updated when adding/removing/renaming a prompt
 - [ ] New prompts have the `Use this when` / `Skip to` header and a `~token` estimate in the agent catalog
 - [ ] No vague advice language; no model/version claims stated from memory
@@ -83,7 +85,7 @@ Run the checks before opening the PR:
 
 ```bash
 python3 -m unittest discover -s tests
-python3 .claude/skills/doc-link-audit/scripts/check_links.py .
+python3 skills/doc-link-audit/scripts/check_links.py . --orphans --strict
 python3 .claude/skills/prompt-audit/scripts/audit.py .
 npx markdownlint-cli2 '**/*.md'
 ```
@@ -94,5 +96,5 @@ npx markdownlint-cli2 '**/*.md'
 feat: add new prompt
 fix: correct catalog link
 docs: improve usage guidance
-update: archive overlapping prompt
+update: retire overlapping prompt
 ```

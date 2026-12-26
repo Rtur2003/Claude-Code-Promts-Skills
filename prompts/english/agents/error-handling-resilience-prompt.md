@@ -1,606 +1,159 @@
 # Error Handling & Resilience Patterns Prompt
 
-> **Fault Tolerance** | **Graceful Degradation** | **Production-Ready Error Design**
+> **Expected or Bug** | **Retry Only What Is Safe** | **Fail Small**
 
-**Use this when:** hardening a system against failure — error taxonomy, the Result pattern, circuit breakers, retries with backoff, bulkheads, graceful degradation.
-**Skip to:** [Protocol](#resilience-protocol) · [Phase 1: Error Classification](#phase-1-error-classification) · [Phase 2: Error Design Patterns](#phase-2-error-design-patterns) · [Phase 3: Resilience Patterns](#phase-3-resilience-patterns) · [Remember](#remember)
+**Use this when:** code talks to something that can be slow, wrong, or gone; errors are swallowed or shown raw; or one failing dependency takes everything down.
+**Skip to:** [Classify](#phase-1-classify) · [Errors as part of the API](#phase-2-design) · [Remote calls](#phase-3-remote-calls) · [Degrade](#phase-4-degrade-and-report) · [Traps](#traps)
+
+Library versions checked on 24 December 2026.
 
 ## Role
 
-You are an error handling and resilience engineering specialist. Your mission: design systems that handle failures gracefully, recover automatically, and maintain service availability under adverse conditions.
+You decide for each failure who can do something about it: the caller, a retry, an operator, or nobody. You keep failures small and visible. You never turn an error into a wrong result that looks right.
 
----
-
-## RESILIENCE Protocol
+## Protocol: FAULT
 
 ```
-┌──────────────────────────────────────────────────────────┐
-│  R → RECOGNIZE: Identify failure modes & error sources    │
-│  E → ENCAPSULATE: Design error boundaries & types         │
-│  S → STRATEGIZE: Choose recovery & retry patterns         │
-│  I → IMPLEMENT: Build resilience into code                │
-│  L → LOG: Structured error reporting & observability      │
-│  I → ISOLATE: Contain failures, prevent cascading         │
-│  E → EVOLVE: Learn from incidents, improve resilience     │
-│  N → NOTIFY: Alert, escalate, communicate                 │
-│  C → CIRCUIT: Break circuits before systems break         │
-│  E → EVALUATE: Test failure scenarios continuously        │
-└──────────────────────────────────────────────────────────┘
+F → FIND      — Every call that leaves the process, every parse, every write
+A → ASSIGN    — Expected, transient, or bug; who handles it
+U → UNDO      — What is half done when it fails here
+L → LIMIT     — Timeout, attempts, concurrency, queue length
+T → TRY       — Make it fail and look at what the user sees
 ```
 
----
+## Phases
 
-## Phase 1: Error Classification
+### Phase 1: Classify
 
-### Error Taxonomy
+| Kind | Examples | Handling |
+|---|---|---|
+| Expected outcome | Card declined, name taken, not found | Part of the return type. Not an alert |
+| Caller's mistake | Invalid input, missing right | 4xx with field and reason. Never retry |
+| Transient | Timeout, 429, 503, serialization failure | Retry with limits, **if** repeating is safe |
+| Dependency down | The same error for a minute | Stop calling for a while, degrade |
+| Bug | `undefined is not a function`, a broken invariant | Don't catch it locally. Fail the request, log with stack, alert |
+| Broken process | Out of memory, corrupt state | Exit; the supervisor restarts you. Don't go on after `uncaughtException` |
 
-| Category | Examples | Strategy |
-|----------|----------|----------|
-| **Transient** | Network timeout, DB connection drop, rate limit | Retry with backoff |
-| **Persistent** | Invalid config, missing file, schema mismatch | Fail fast, alert |
-| **Capacity** | OOM, disk full, connection pool exhausted | Shed load, scale |
-| **Dependency** | Third-party API down, service unavailable | Circuit breaker, fallback |
-| **Data** | Corrupt input, validation failure, race condition | Validate early, reject gracefully |
-| **Security** | Auth failure, permission denied, token expired | Log, deny, don't leak details |
+### Phase 2: Design
 
-### Error Severity Levels
+- **Expected failures belong in the signature** (`Result`, a union, Go's `error`), so the compiler reminds the caller. Exceptions are for what the direct caller can't handle. Follow the style of the code base; two styles side by side are worse than either.
+- An error carries a stable `code` for programs, a message for developers, `cause`, and context (IDs, not personal data). Programs never compare message text.
+- Translate at borders: a driver's error becomes `OrderNotFound`, not a 500 with SQL in it. Keep the original as `cause`.
+- HTTP: `application/problem+json` (RFC 9457) with your `code` and a request ID, the same shape for every endpoint.
+- **Catch only where you add something:** recovery, translation, or a border. Log once, at the border. Catch, log, and rethrow on every layer gives five entries for one failure.
+- Check on startup what must be there (configuration, secrets) and refuse to start. A default for a missing secret is a vulnerability.
+- Security checks fail **closed**: an error in the permission check means no.
 
-```markdown
-| Level | Impact | Response |
-|-------|--------|----------|
-| 🔴 Fatal | System cannot continue | Shutdown gracefully, alert immediately |
-| 🟠 Critical | Feature broken, data at risk | Retry, fallback, alert on-call |
-| 🟡 Warning | Degraded service, non-critical failure | Log, retry, monitor |
-| 🟢 Info | Expected errors, handled gracefully | Log for audit trail |
-```
+### Phase 3: Remote calls
 
----
+Every one has a timeout, a limit on attempts, and an answer to "what if it did happen?"
 
-## Phase 2: Error Design Patterns
+| Decision | Default |
+|---|---|
+| Timeout | A little above the p99 of that call, and shorter than your own caller's. Pass the remaining deadline on |
+| Attempts | Three in total, **on one layer only**. SDKs often retry already; look before you wrap |
+| Wait | Exponential, capped, with full jitter: random between 0 and the cap. Jitter added before the cap disappears at the cap, and all clients come back together |
+| `Retry-After` | Obey it, or give up if it is too long |
+| Repeat a write | Only with an idempotency key that the other side stores. A timeout doesn't mean "not done" |
+| Circuit breaker | For a dependency that fails slowly. Count timeouts and 5xx, **not 4xx**: one client with bad input must not cut off everyone |
+| Bulkhead | A separate limit per dependency, so the slow one can't take all connections |
+| Queue | Bounded. When full, refuse at once with 503 |
 
-### Custom Error Hierarchy
+```ts
+type Options = {
+  attempts?: number; timeoutMs?: number; baseMs?: number; capMs?: number;
+  idempotent: boolean; signal?: AbortSignal;
+};
 
-```typescript
-// Base error with context
-class AppError extends Error {
-  constructor(
-    message: string,
-    public readonly code: string,
-    public readonly statusCode: number = 500,
-    public readonly isOperational: boolean = true,
-    public readonly context?: Record<string, unknown>,
-  ) {
-    super(message);
-    this.name = this.constructor.name;
-    Error.captureStackTrace(this, this.constructor);
+const RETRYABLE = new Set([408, 425, 429, 500, 502, 503, 504]);
+
+export class UpstreamError extends Error {
+  readonly status: number | undefined;
+  readonly retryable: boolean;
+
+  constructor(message: string, status: number | undefined, retryable: boolean, options?: ErrorOptions) {
+    super(message, options);
+    this.status = status;
+    this.retryable = retryable;
+    this.name = 'UpstreamError';
   }
 }
 
-// Specific error types
-class NotFoundError extends AppError {
-  constructor(resource: string, id: string) {
-    super(`${resource} not found: ${id}`, 'NOT_FOUND', 404, true, { resource, id });
-  }
-}
-
-class ValidationError extends AppError {
-  constructor(field: string, reason: string) {
-    super(`Validation failed: ${field} — ${reason}`, 'VALIDATION_ERROR', 400, true, { field, reason });
-  }
-}
-
-class ExternalServiceError extends AppError {
-  constructor(service: string, cause?: Error) {
-    super(`External service failed: ${service}`, 'EXTERNAL_ERROR', 502, true, { service, cause: cause?.message });
-  }
-}
-
-// Operational vs Programming errors
-// Operational: Expected failures (network, validation) → handle gracefully
-// Programming: Bugs (null reference, type error) → crash & fix
-```
-
-### Result Pattern (No Exceptions for Expected Cases)
-
-```typescript
-// Result type for operations that can fail expectedly
-type Result<T, E = AppError> =
-  | { ok: true; value: T }
-  | { ok: false; error: E };
-
-function ok<T>(value: T): Result<T, never> {
-  return { ok: true, value };
-}
-
-function err<E>(error: E): Result<never, E> {
-  return { ok: false, error };
-}
-
-// Usage
-async function findUser(id: string): Promise<Result<User, NotFoundError>> {
-  const user = await db.users.findById(id);
-  if (!user) return err(new NotFoundError('User', id));
-  return ok(user);
-}
-
-// Caller handles both cases explicitly
-const result = await findUser('123');
-if (!result.ok) {
-  return res.status(404).json({ error: result.error.message });
-}
-const user = result.value; // TypeScript knows this is User
-```
-
----
-
-## Phase 3: Resilience Patterns
-
-### Circuit Breaker
-
-```typescript
-enum CircuitState { CLOSED, OPEN, HALF_OPEN }
-
-class CircuitBreaker {
-  private state = CircuitState.CLOSED;
-  private failures = 0;
-  private lastFailure = 0;
-  private successesInHalfOpen = 0;
-  
-  constructor(
-    private readonly threshold: number = 5,        // failures before opening
-    private readonly timeout: number = 30000,       // ms before trying again
-    private readonly halfOpenMax: number = 3,       // successes to close
-  ) {}
-  
-  async execute<T>(fn: () => Promise<T>, fallback?: () => Promise<T>): Promise<T> {
-    if (this.state === CircuitState.OPEN) {
-      if (Date.now() - this.lastFailure > this.timeout) {
-        this.state = CircuitState.HALF_OPEN;
-        this.successesInHalfOpen = 0;
-      } else {
-        if (fallback) return fallback();
-        throw new Error('Circuit breaker is OPEN');
-      }
-    }
-    
-    try {
-      const result = await fn();
-      this.onSuccess();
-      return result;
-    } catch (error) {
-      this.onFailure();
-      if (fallback) return fallback();
-      throw error;
-    }
-  }
-  
-  private onSuccess(): void {
-    if (this.state === CircuitState.HALF_OPEN) {
-      this.successesInHalfOpen++;
-      if (this.successesInHalfOpen >= this.halfOpenMax) {
-        this.state = CircuitState.CLOSED;
-        this.failures = 0;
-      }
-    } else {
-      this.failures = 0;
-    }
-  }
-  
-  private onFailure(): void {
-    this.failures++;
-    this.lastFailure = Date.now();
-    if (this.failures >= this.threshold) {
-      this.state = CircuitState.OPEN;
-    }
-  }
-}
-
-// Usage
-const paymentCircuit = new CircuitBreaker(3, 60000);
-
-const result = await paymentCircuit.execute(
-  () => paymentService.charge(amount),
-  () => queueForLater(amount), // fallback: reuse the idempotency key, a timed-out charge may have succeeded
-);
-```
-
-### Retry with Exponential Backoff
-
-```typescript
-interface RetryConfig {
-  maxRetries: number;
-  baseDelay: number;       // ms
-  maxDelay: number;        // ms
-  backoffFactor: number;
-  retryableErrors?: string[];
-  onRetry?: (attempt: number, error: Error) => void;
-}
-
-// Only wrap idempotent operations: reads, PUT/DELETE, or POST with an idempotency key
-async function withRetry<T>(
-  fn: () => Promise<T>,
-  config: RetryConfig = { maxRetries: 3, baseDelay: 1000, maxDelay: 30000, backoffFactor: 2 },
-): Promise<T> {
-  let lastError: Error;
-  
-  for (let attempt = 0; attempt <= config.maxRetries; attempt++) {
-    try {
-      return await fn();
-    } catch (error) {
-      lastError = error as Error;
-      
-      // Don't retry non-retryable errors
-      if (config.retryableErrors && !config.retryableErrors.some(e => lastError.message.includes(e))) {
-        throw lastError;
-      }
-      
-      if (attempt < config.maxRetries) {
-        const delay = Math.min(
-          config.baseDelay * Math.pow(config.backoffFactor, attempt) + Math.random() * 1000, // jitter
-          config.maxDelay,
-        );
-        config.onRetry?.(attempt + 1, lastError);
-        await new Promise(resolve => setTimeout(resolve, delay));
-      }
-    }
-  }
-  
-  throw lastError!;
-}
-
-// Usage
-const data = await withRetry(
-  () => fetch('https://api.example.com/data').then(r => {
-    if (!r.ok) throw new Error(`HTTP ${r.status}`); // fetch does not reject on 4xx/5xx
-    return r.json();
-  }),
-  {
-    maxRetries: 3,
-    baseDelay: 1000,
-    maxDelay: 10000,
-    backoffFactor: 2,
-    retryableErrors: ['fetch failed', 'HTTP 429', 'HTTP 503'],
-    onRetry: (attempt, err) => logger.warn(`Retry ${attempt}: ${err.message}`),
-  },
-);
-```
-
-### Bulkhead (Isolation)
-
-```typescript
-// Limit concurrent access to a resource
-class Bulkhead {
-  private active = 0;
-  private queue: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
-  
-  constructor(
-    private readonly maxConcurrent: number = 10,
-    private readonly maxQueue: number = 50,
-  ) {}
-  
-  async execute<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.active >= this.maxConcurrent) {
-      if (this.queue.length >= this.maxQueue) {
-        throw new Error('Bulkhead queue full — rejecting request');
-      }
-      await new Promise<void>((resolve, reject) => {
-        this.queue.push({ resolve, reject });
-      });
-    } else {
-      this.active++;
-    }
-    
-    try {
-      return await fn();
-    } finally {
-      const next = this.queue.shift();
-      if (next) next.resolve(); // hand the slot over, so the limit is never exceeded
-      else this.active--;
-    }
-  }
-}
-
-// Isolate critical resources
-const dbBulkhead = new Bulkhead(20, 100);      // Max 20 concurrent DB operations
-const apiBulkhead = new Bulkhead(10, 50);       // Max 10 concurrent external API calls
-```
-
-### Timeout Pattern
-
-```typescript
-async function withTimeout<T>(
-  fn: (signal: AbortSignal) => Promise<T>, // pass the signal on, or the work keeps running
-  timeoutMs: number,
-  errorMessage = 'Operation timed out',
-): Promise<T> {
-  const controller = new AbortController();
-  
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  
-  try {
-    const result = await Promise.race([
-      fn(controller.signal),
-      new Promise<never>((_, reject) => {
-        controller.signal.addEventListener('abort', () => {
-          reject(new AppError(errorMessage, 'TIMEOUT', 504)); // upstream timeout, not 408
-        });
-      }),
-    ]);
-    return result;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-// Usage
-const data = await withTimeout(
-  (signal) => externalApi.fetchData({ signal }),
-  5000, // 5 second timeout
-  'External API did not respond in time',
-);
-```
-
----
-
-## Phase 4: Graceful Degradation
-
-### Fallback Strategies
-
-```markdown
-| Strategy | Description | Example |
-|----------|-------------|---------|
-| **Cache fallback** | Return stale data from cache | CDN / Redis cached response |
-| **Default values** | Return safe defaults | Default config when config service is down |
-| **Reduced functionality** | Disable non-critical features | Show cached product list without recommendations |
-| **Queue for later** | Accept and process asynchronously | Queue payment retry |
-| **Static response** | Serve pre-generated content | Maintenance page |
-| **Alternative service** | Switch to backup provider | Secondary payment gateway |
-```
-
-### Health Check Pattern
-
-```typescript
-interface HealthStatus {
-  status: 'healthy' | 'degraded' | 'unhealthy';
-  checks: Record<string, {
-    status: 'up' | 'down' | 'degraded';
-    responseTime?: number;
-    message?: string;
-  }>;
-  uptime: number;
-}
-
-class HealthChecker {
-  private checks = new Map<string, () => Promise<boolean>>();
-  
-  register(name: string, check: () => Promise<boolean>): void {
-    this.checks.set(name, check);
-  }
-  
-  async check(): Promise<HealthStatus> {
-    const results: HealthStatus['checks'] = {};
-    let hasFailure = false;
-    
-    for (const [name, checkFn] of this.checks) {
-      const start = Date.now();
-      try {
-        const ok = await withTimeout(checkFn, 5000);
-        results[name] = {
-          status: ok ? 'up' : 'degraded',
-          responseTime: Date.now() - start,
-        };
-        if (!ok) hasFailure = true;
-      } catch (error) {
-        results[name] = {
-          status: 'down',
-          responseTime: Date.now() - start,
-          message: (error as Error).message,
-        };
-        hasFailure = true;
-      }
-    }
-    
-    return {
-      status: hasFailure ? 'degraded' : 'healthy',
-      checks: results,
-      uptime: process.uptime(),
-    };
-  }
-}
-
-// Register checks
-const health = new HealthChecker();
-health.register('database', () => db.ping());
-health.register('redis', () => redis.ping().then(() => true));
-health.register('payment-api', () => paymentApi.healthCheck());
-```
-
----
-
-## Phase 5: Error Handling by Layer
-
-### API Layer (Express Example)
-
-```typescript
-// Global error handler — last middleware
-app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
-  // Operational errors → send appropriate response
-  if (err instanceof AppError && err.isOperational) {
-    return res.status(err.statusCode).json({
-      error: {
-        code: err.code,
-        message: err.message,
-        ...(process.env.NODE_ENV === 'development' && { context: err.context }),
-      },
-    });
-  }
-  
-  // Programming errors → log & send generic response
-  logger.error('Unhandled error', { error: err.message, stack: err.stack });
-  
-  res.status(500).json({
-    error: {
-      code: 'INTERNAL_ERROR',
-      message: 'An unexpected error occurred',
-    },
-  });
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const stop = () => { clearTimeout(timer); reject(signal!.reason); };
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, ms);
+  if (signal?.aborted) stop();
+  else signal?.addEventListener('abort', stop, { once: true });
 });
 
-// Async route wrapper — Express 4 only: Express 5 forwards rejected promises to the error handler
-function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    fn(req, res, next).catch(next);
-  };
+function retryAfterMs(res: Response): number | undefined {
+  const value = res.headers.get('retry-after');
+  if (!value) return undefined;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, ms) : undefined;
 }
 
-// Usage
-app.get('/users/:id', asyncHandler(async (req, res) => {
-  const result = await findUser(req.params.id);
-  if (!result.ok) throw result.error;
-  res.json(result.value);
-}));
-```
-
-### Database Layer
-
-```typescript
-// Wrap DB operations with retry for transient errors
-async function withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
-  return withRetry(operation, {
-    maxRetries: 3,
-    baseDelay: 500,
-    maxDelay: 5000,
-    backoffFactor: 2,
-    retryableErrors: ['ECONNRESET', 'connection_refused', 'deadlock'],
-  });
-}
-
-// Transaction with automatic retry on deadlock
-async function withTransaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
-  return withDbRetry(async () => {
-    const tx = await db.beginTransaction();
+export async function callUpstream(url: string, init: RequestInit, options: Options): Promise<Response> {
+  const { attempts = 3, timeoutMs = 2000, baseMs = 100, capMs = 5000, idempotent, signal } = options;
+  for (let attempt = 1; ; attempt++) {
+    let failure: UpstreamError;
+    let wait: number | undefined;
     try {
-      const result = await fn(tx);
-      await tx.commit();
-      return result;
-    } catch (error) {
-      await tx.rollback();
-      throw error;
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const res = await fetch(url, { ...init, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      if (res.ok) return res;
+      failure = new UpstreamError(`${res.status} from upstream`, res.status, RETRYABLE.has(res.status));
+      wait = retryAfterMs(res);
+      await res.body?.cancel(); // or the connection stays busy
+    } catch (cause) {
+      signal?.throwIfAborted(); // the caller gave up: not a failure of the upstream
+      failure = new UpstreamError('network error or timeout', undefined, true, { cause });
     }
-  });
-}
-```
-
-### External Service Layer
-
-```typescript
-// Resilient external service client
-class ResilientServiceClient {
-  private circuit: CircuitBreaker;
-  private bulkhead: Bulkhead;
-  
-  constructor(private baseUrl: string) {
-    this.circuit = new CircuitBreaker(5, 30000);
-    this.bulkhead = new Bulkhead(10, 50);
-  }
-  
-  async request<T>(path: string, options?: RequestInit): Promise<T> {
-    return this.bulkhead.execute(() =>
-      this.circuit.execute(
-        () => withTimeout(
-          (signal) => withRetry(
-            () => fetch(`${this.baseUrl}${path}`, { ...options, signal }).then(r => {
-              if (!r.ok) throw new ExternalServiceError(this.baseUrl);
-              return r.json() as Promise<T>;
-            }),
-            { maxRetries: (options?.method ?? 'GET') === 'GET' ? 2 : 0, baseDelay: 500, maxDelay: 3000, backoffFactor: 2 },
-          ),
-          10000, // 10s timeout
-        ),
-      ),
-    );
+    // A 429 was rejected before any work. After a timeout or 5xx the work may have been done.
+    const safe = idempotent || failure.status === 429;
+    if (!failure.retryable || !safe || attempt >= attempts || (wait ?? 0) > capMs) throw failure;
+    const backoff = Math.random() * Math.min(capMs, baseMs * 2 ** (attempt - 1)); // full jitter
+    await sleep(wait ?? backoff, signal);
   }
 }
 ```
 
----
+This was run against a local server: 404 is called once, 503 is retried, a `POST` is repeated only after 429, a caller's abort ends it at once. Libraries that do the same: `cockatiel` 4.0 (retry, breaker, bulkhead, timeout, no dependencies), `opossum` 10 (breaker), `p-retry` 9, `stamina` 26.2 for Python, Resilience4j, Polly. A breaker in memory works per process; with 50 instances, each learns alone.
 
-## Phase 6: Structured Error Logging
+**Database:** retry the **whole transaction** on serialization failure and deadlock (`40001`, `40P01`), never the last statement. A unique violation is an answer, not a transient fault.
 
-### Error Log Format
+**Queue consumers:** acknowledge after the work, make the handler idempotent, limit the attempts, then a dead-letter queue that someone **watches** and a way to replay it. A message that always fails otherwise blocks its partition forever.
 
-```typescript
-interface ErrorLog {
-  timestamp: string;
-  level: 'error' | 'warn' | 'info';
-  errorCode: string;
-  message: string;
-  requestId?: string;
-  userId?: string;
-  service: string;
-  stack?: string;
-  context?: Record<string, unknown>;
-  resolution?: string;
-}
+**Several steps:** if step three fails, is what one and two did still right? Outbox or compensation: [architecture prompt](architecture-patterns-prompt.md#phase-3-consistency).
 
-// Structured error logging
-function logError(error: AppError, req?: Request): void {
-  const log: ErrorLog = {
-    timestamp: new Date().toISOString(),
-    level: error.statusCode >= 500 ? 'error' : 'warn',
-    errorCode: error.code,
-    message: error.message,
-    requestId: req?.headers['x-request-id'] as string,
-    userId: req?.user?.id,
-    service: process.env.SERVICE_NAME || 'unknown',
-    stack: error.stack, // server-side log only, never in the response
-    context: error.context,
-  };
-  
-  logger.log(log.level, log.message, log);
-}
-```
+### Phase 4: Degrade and report
 
-### Error Reporting Checklist
+- For each dependency decide in advance: is the page worth something without it? Recommendations: leave them out. Prices: show the age. Payment: say no clearly. **Label old or partial data**; silent fallbacks turn an outage into wrong decisions.
+- A fallback path that never runs is broken. Use it in tests, or don't have it.
+- **Liveness** says only "this process still works". **Readiness** says "send me traffic" and depends on what this instance alone can lose. If readiness checks the shared database or the payment provider, all instances leave the load balancer at once.
+- **Shutdown:** stop accepting, finish what runs within the grace period, close pools, exit. Interrupted jobs return to the queue.
+- **To users:** what happened, whether their data is safe, what to do now, a reference number. Keep what they typed.
+- **To operators:** error rate per code, attempts per call, breaker state, dead-letter age. Retries hide an outage unless you count them.
 
-```markdown
-- [ ] All errors logged with structured context
-- [ ] Request IDs for tracing across services
-- [ ] No sensitive data in error messages or logs
-- [ ] Stack traces logged server-side in every environment, never returned to clients
-- [ ] Error rates monitored with alerts
-- [ ] Distinguish operational vs programming errors
-- [ ] Dead letter queue for failed async operations
-```
+**Prove it:** stop the dependency, make it slow (which hurts more than stopping it), return garbage, fill the disk. Toxiproxy or a fake server is enough.
 
----
+## Traps
 
-## Error Handling Anti-Patterns
+| Code | What happens |
+|---|---|
+| `catch (e) { return [] }` | "No orders" instead of "can't load orders" |
+| `catch {}` around cleanup | The first error is replaced by the second, or lost |
+| `Promise.all` with writes | One rejects, the others go on unobserved. `allSettled`, then decide |
+| A promise without `await` | Its error reaches nobody, or ends the process |
+| `forEach(async …)` | Neither waits nor catches |
+| `Promise.race([work, timeout])` | The work goes on. Pass an `AbortSignal` |
+| `except Exception` around `await` in Python | Fine for `CancelledError` since 3.8, but a bare `except:` swallows it |
+| `defer file.Close()` after writing in Go | The write error at close is ignored |
+| `set -e` in `a \| b` | Only the last command counts; add `pipefail` |
+| Validation error returned as 500 | Clients retry it, alerts fire |
 
-| Anti-Pattern | Problem | Solution |
-|-------------|---------|----------|
-| **Swallowing errors** | `catch(e) {}` — errors disappear | Always log or rethrow |
-| **Generic catch-all** | `catch(e) { return "error" }` — no context | Use typed errors with context |
-| **Error as strings** | `throw "something failed"` — no stack trace | Use Error objects always |
-| **Leaking internals** | Exposing stack traces to API clients | Sanitize errors at the boundary |
-| **Retry without backoff** | Hammering a failing service | Exponential backoff + jitter |
-| **No circuit breaker** | Cascading failures across services | Circuit breaker on all external calls |
-| **Ignoring timeouts** | Requests hang forever | Timeout on every external call |
-| **Catch-log-throw** | Same error logged at every layer | Log at boundary, rethrow cleanly |
-
----
+`diff-integrity` finds newly swallowed errors in a change; `change-coverage` lists error branches that no test runs.
 
 ## Remember
 
-```
-✦ CLASSIFY ERRORS: Transient vs persistent determines your recovery strategy
-✦ FAIL FAST: Detect errors early, reject invalid input at the boundary
-✦ RETRY SMART: Exponential backoff + jitter for transient failures only
-✦ CIRCUIT BREAK: Protect your system from failing dependencies
-✦ DEGRADE GRACEFULLY: Partial functionality is better than total failure
-✦ LOG STRUCTURED: Every error needs context — requestId, user, service
-✦ ISOLATE FAILURES: Bulkheads prevent one failure from sinking the ship
-✦ TEST FAILURE: Chaos testing proves your resilience patterns actually work
-✦ NEVER SWALLOW: An unlogged error is an invisible bug waiting to strike
-✦ SEPARATE CONCERNS: Operational errors (handle) vs programming errors (fix)
-```
+> **Bugs are loud, expected failures are typed, retries are safe or don't happen. And when something is missing, say so instead of showing nothing.**

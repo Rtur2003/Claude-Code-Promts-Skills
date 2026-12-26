@@ -1,0 +1,66 @@
+{
+  "name": "claude-code-prompts",
+  "interface": { "displayName": "APEI" },
+  "plugins": [
+    {
+      "name": "apei",
+      "source": { "source": "local", "path": "./" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "apei-quality",
+      "source": { "source": "local", "path": "./plugins/apei-quality" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "apei-backend",
+      "source": { "source": "local", "path": "./plugins/apei-backend" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "apei-web",
+      "source": { "source": "local", "path": "./plugins/apei-web" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "apei-infra",
+      "source": { "source": "local", "path": "./plugins/apei-infra" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "apei-data",
+      "source": { "source": "local", "path": "./plugins/apei-data" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "apei-office",
+      "source": { "source": "local", "path": "./plugins/apei-office" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "apei-research",
+      "source": { "source": "local", "path": "./plugins/apei-research" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "apei-ai",
+      "source": { "source": "local", "path": "./plugins/apei-ai" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "apei-apps",
+      "source": { "source": "local", "path": "./plugins/apei-apps" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    }
+  ]
+}

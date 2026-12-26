@@ -5,37 +5,104 @@ Claude Code plugin `apei`: tested scripts that check AI-written work, safety hoo
 Do not read every file. Resolve your task to one file below, open it, act.
 
 ## Entry points
-- Running Claude Code here: invoke /find-prompt <task>, or /apei:find-prompt when installed as a plugin (skill at ./.claude/skills/find-prompt/) — routes any task to the exact prompt in one step
+- Running Claude Code here: invoke /find-prompt <task>, or /apei:find-prompt when installed as a plugin (skill at ./skills/find-prompt/) — routes any task to the exact prompt in one step
 - Orientation (read first): ./REPOSITORY-MAP.md
 - Global task router: ./prompts/english/INDEX.md
 - Default operational prompt: ./prompts/english/agents/claude-agent-system-prompt.md
 - Agent catalog with token counts: ./prompts/english/agents/INDEX.md
 - Workflow guides catalog: ./prompts/english/workflows/INDEX.md
+- Start by field (what to install, what to type): ./docs/start-here.md
+- Install in Claude Code and other tools: ./docs/install.md
+- What was measured, per skill: ./docs/evidence-status.md
+- When another tool fits better, by field: ./docs/other-tools.md
 - Composition tiers + conflict precedence: ./prompts/english/workflows/prompt-selector-guide.md
 - Install as a plugin: ./.claude-plugin/plugin.json (claude --plugin-dir .)
 
-## Bundled skills (real scripts, in .claude/skills/)
-- Route a task to the right prompt: ./.claude/skills/find-prompt/
-- Run the project's own checks and report real exit codes: ./.claude/skills/prove-done/
-- Find skipped tests, removed assertions, lowered thresholds in a diff: ./.claude/skills/diff-integrity/
-- Check that npm, PyPI, and crates.io packages exist and look legitimate: ./.claude/skills/dependency-check/
-- Find dead hooks, stale CLAUDE.md commands, risky permissions: ./.claude/skills/setup-audit/
-- Plan a multi-step change with a proof per step: ./.claude/skills/plan-work/
-- Find the cause of a bug before fixing it: ./.claude/skills/root-cause/
-- Write a test first and show that it can fail: ./.claude/skills/test-first/
-- Pass unfinished work to another session, and check such a note: ./.claude/skills/handoff/
-- Pre-commit ground-truth scan (secrets, conflict markers, debug leftovers, TODOs, large files): ./.claude/skills/deterministic-checks/
-- Generate a changelog from Conventional Commits: ./.claude/skills/changelog-from-commits/
-- Check Markdown links/anchors/orphan pages: ./.claude/skills/doc-link-audit/
-- Audit a skills directory for collisions and description quality: ./.claude/skills/skill-audit/
-- Audit a GitHub-hosted skill/plugin/MCP candidate without cloning or installing it: ./.claude/skills/capability-audit/
-- Audit prompt structure, claims, links, and catalog consistency: ./.claude/skills/prompt-audit/
+## Bundled skills (real scripts, in skills/)
+- Route a task to the right prompt: ./skills/find-prompt/
+- Run the project's own checks and report real exit codes: ./skills/prove-done/
+- Find skipped tests, removed assertions, lowered thresholds in a diff: ./skills/diff-integrity/
+- Check that packages exist in their registry (npm, PyPI, crates.io, Go, and more) and look legitimate: ./skills/dependency-check/
+- Find dead hooks, rules that never match, stale commands, and credentials in the setup: ./skills/setup-audit/
+- Plan a multi-step change with a proof per step: ./skills/plan-work/
+- Find the cause of a bug before fixing it: ./skills/root-cause/
+- Write a test first and show that it can fail: ./skills/test-first/
+- Pass unfinished work to another session, and check such a note: ./skills/handoff/
+- Pre-commit ground-truth scan (secrets, conflict markers, debug leftovers, TODOs, large files): ./skills/deterministic-checks/
+- Generate a changelog from Conventional Commits: ./skills/changelog-from-commits/
+- Check Markdown links/anchors/orphan pages: ./skills/doc-link-audit/
+- Find out why a skill is not chosen: broken frontmatter, name clashes, look-alike descriptions, listing cost: ./skills/skill-audit/
+- See what a plugin, skill, or MCP server could do before installing it: ./skills/capability-audit/
+- For contributors, audit prompt structure and retired models: ./.claude/skills/prompt-audit/
+
+## Packs (separate plugins, in plugins/)
+- apei-ai: ./plugins/apei-ai/README.md
+  - agent-eval: Designs and scores evaluations for prompts, skills, and agents. Checks the case file, compares two variants case by case, and says when the data is too thin to decide: ./plugins/apei-ai/skills/agent-eval/
+  - claude-api-scan: Finds Claude API calls that fail or behave differently on current models, such as budget_tokens, temperature, prefill, forced tools, and retired model ids: ./plugins/apei-ai/skills/claude-api-scan/
+  - enforce-rules: Sorts the rules in CLAUDE.md, AGENTS.md, and rule files into those a tool already enforces, those a linter, hook, or permission rule could enforce, dead commands, contradictions, and judgment: ./plugins/apei-ai/skills/enforce-rules/
+  - long-run: Plans and tracks work that takes hours or several sessions, with a task ledger in which "done" needs a command that exits 0: ./plugins/apei-ai/skills/long-run/
+  - session-cost: Reads local Claude Code transcripts and shows where tokens and money went, by model, subagent, and tool, with repeated commands, huge results, cache misses, and slow calls: ./plugins/apei-ai/skills/session-cost/
+  - tool-audit: Checks the tools you give an agent, from MCP servers, Anthropic tools arrays, and SDK code. Finds vague descriptions, look-alike tools, untyped parameters, missing destructive hints, secrets as parameters, and token cost: ./plugins/apei-ai/skills/tool-audit/
+- apei-all: ./plugins/apei-all/README.md
+- apei-apps: ./plugins/apei-apps/README.md
+  - desktop-check: Checks Electron and Tauri apps for settings that let a web bug take over the computer (nodeIntegration, exposed ipcRenderer, openExternal, wide permissions) and for code signing, notarization, and auto-update mistakes: ./plugins/apei-apps/skills/desktop-check/
+  - firmware-check: Checks C and C++ firmware for interrupt handler mistakes, small task stacks, buffer overruns, battery drain (radio always on, no deep sleep), unsafe OTA updates (no signature, no rollback), and the flash and RAM budget from a linker map. Use with Arduino, ESP32, STM32, Pico, or FreeRTOS code, or when a board hangs or resets: ./plugins/apei-apps/skills/firmware-check/
+  - game-check: Finds broken references and frame-rate bugs in Unity, Godot, and Unreal projects - missing .meta files, lost scripts, wrong scene or res:// paths, missing tags and input actions, signals never disconnected, garbage collection stutter: ./plugins/apei-apps/skills/game-check/
+  - mobile-release: Checks an Android, iOS, Flutter, Expo, or React Native project before a store release - target SDK, exported components, plain HTTP, missing permission texts and privacy reasons, 16 KB pages, signing keys, version codes: ./plugins/apei-apps/skills/mobile-release/
+  - solidity-check: First look at Solidity contracts without a compiler - functions without an access check, textbook reentrancy, ignored call results, open upgrades, weak randomness, storage layout changes behind proxies, keys in configs: ./plugins/apei-apps/skills/solidity-check/
+- apei-backend: ./plugins/apei-backend/README.md
+  - access-rules-check: Finds data that the wrong people can read or write - Supabase tables without row level security, policies that are always true, open Firebase rules, a service key in browser code, a route without the login check its siblings have: ./plugins/apei-backend/skills/access-rules-check/
+  - contract-diff: Compares two versions of an API contract (OpenAPI, Swagger, JSON Schema, GraphQL, protobuf) and says which changes break existing clients: ./plugins/apei-backend/skills/contract-diff/
+  - migration-check: Finds database migrations that lock or rewrite a table, fail as soon as there are rows, or drop a column the code still reads, in SQL, Django, Alembic, Rails, and TypeORM files: ./plugins/apei-backend/skills/migration-check/
+  - privacy-check: Finds passwords, tokens, and personal data written to logs, plus new trackers, analytics SDKs, outside hosts, and personal database columns that a change brings in: ./plugins/apei-backend/skills/privacy-check/
+- apei-data: ./plugins/apei-data/README.md
+  - experiment-check: Calculates sample size and duration for an A/B test, and says whether a result supports shipping, does not, or must not be read yet, with intervals, sample ratio mismatch, several metrics, and early looks: ./plugins/apei-data/skills/experiment-check/
+  - notebook-check: Checks Jupyter notebooks for results that a fresh run would not give, names whose cell was deleted, errors, keys and personal data in outputs, and paths of one computer: ./plugins/apei-data/skills/notebook-check/
+  - pipeline-check: Checks dbt projects, Airflow, Dagster, and Prefect code, and SQL files for wrong numbers without an error, such as joins that lose or double rows, inserts that repeat on a retry, moving dates, incremental models without a key, and missing key tests: ./plugins/apei-data/skills/pipeline-check/
+  - split-check: Finds leaks between training and test data, in the files (same rows, near copies, shared people, future dates, features that hold the answer) and in the code (fitting before the split or on the test set): ./plugins/apei-data/skills/split-check/
+  - table-check: Checks CSV, TSV, and JSONL files for damage that raises no error, such as swapped dates, decimal commas, lost zeros, mixed units, repeated keys, broken letters, and values that mean "missing": ./plugins/apei-data/skills/table-check/
+- apei-infra: ./plugins/apei-infra/README.md
+  - container-check: Checks Dockerfiles, compose files, and Kubernetes manifests for root users, secrets in images, floating tags, missing probes and resources, and Services that reach no pod: ./plugins/apei-infra/skills/container-check/
+  - plan-risk: Lists what a Terraform, OpenTofu, CloudFormation, or Pulumi plan would destroy, replace, open to the internet, or stop protecting: ./plugins/apei-infra/skills/plan-risk/
+  - slo-check: Calculates error budgets and burn rates, says whether an alert would fire for given counts, and checks Prometheus rules, metric labels, and runbooks for mistakes: ./plugins/apei-infra/skills/slo-check/
+  - workflow-audit: Finds GitHub Actions workflows that a stranger can take over, unpinned actions, wide tokens, and AI agent steps open to everyone: ./plugins/apei-infra/skills/workflow-audit/
+- apei-office: ./plugins/apei-office/README.md
+  - deck-check: Checks a PowerPoint deck (.pptx) for figures that contradict each other, table totals and shares that do not add up, dead slide numbers and links, template text, comments, notes, and hidden slides: ./plugins/apei-office/skills/deck-check/
+  - document-check: Checks a contract, policy, or terms document (.docx, .md, .txt, English or Turkish) for dead clause references, undefined terms, blanks, leftover comments and tracked changes, impossible dates, and amounts where words and figures differ: ./plugins/apei-office/skills/document-check/
+  - document-diff: Compares two versions of a contract, policy, or terms document and reports only changes with consequences, such as amounts, dates, shall that became may, added or removed clauses, and edits made without a tracked change: ./plugins/apei-office/skills/document-diff/
+  - reconcile-lists: Matches two lists of amounts (bank and ledger, orders and payouts, supplier statement and books), shows what is missing, different, or paid twice, and proves the result to the cent. Also checks an invoice's arithmetic: ./plugins/apei-office/skills/reconcile-lists/
+  - schedule-check: Calculates the critical path and float of a project plan (.xlsx, .csv, .json, Markdown table) and finds impossible dates, circular or missing dependencies, overbooked people, and missing buffers: ./plugins/apei-office/skills/schedule-check/
+  - workbook-check: Finds mistakes in Excel files that the numbers do not show, such as typed values over formulas, totals that miss a row or count twice, numbers stored as text, errors, and hidden sheets: ./plugins/apei-office/skills/workbook-check/
+- apei-quality: ./plugins/apei-quality/README.md
+  - change-coverage: Lists the changed lines that no test runs, error handling first, by comparing an existing coverage report with the diff: ./plugins/apei-quality/skills/change-coverage/
+  - flaky-check: Runs a test command many times, optionally in random order, and reports how often it fails with a confidence interval and how many runs would be enough: ./plugins/apei-quality/skills/flaky-check/
+  - mutation-check: Breaks the changed lines on purpose, one small edit at a time in a temporary copy, and lists the breaks that no test notices: ./plugins/apei-quality/skills/mutation-check/
+  - pr-check: Compares a pull request description or commit message with the actual diff and reports files, functions, flags, and tests that the text claims but the diff does not contain: ./plugins/apei-quality/skills/pr-check/
+  - release-check: Shows what a package would really publish and flags .env files, keys, agent settings, missing entry files, and versions that disagree: ./plugins/apei-quality/skills/release-check/
+  - reuse-check: Lists the functions a project already has before you write one, finds copies and unused functions in a change, and compares two similar files or folders: ./plugins/apei-quality/skills/reuse-check/
+- apei-research: ./plugins/apei-research/README.md
+  - caption-check: Checks subtitle files (.srt, .vtt, .sbv, .ass) for broken times, overlaps, and unreadable speed, and a translation against its original: missing parts, shifted timing, changed numbers: ./plugins/apei-research/skills/caption-check/
+  - doc-drift: Compares documentation with the code: dead commands, unknown flags, environment variables, old versions, examples that import missing names, stale paths: ./plugins/apei-research/skills/doc-drift/
+  - quote-check: Compares every quotation and figure in a draft with its sources, word by word: ./plugins/apei-research/skills/quote-check/
+  - reference-check: Asks the public registries whether cited works exist, match their title, author, and year, or were retracted, and finds citations without an entry: ./plugins/apei-research/skills/reference-check/
+  - research-brief: Runs a research task from the decision behind the question to a brief with the answer first: ./plugins/apei-research/skills/research-brief/
+  - rubric-check: Checks marks against their rubric for wrong totals, missing marks, and wrong grades, and compares markers: ./plugins/apei-research/skills/rubric-check/
+  - spec-check: Finds requirements that nobody can test as written: vague words, missing acceptance criteria, contradicting numbers, duplicate ids, open TBDs (English and Turkish): ./plugins/apei-research/skills/spec-check/
+  - stats-check: Recomputes the statistics in a paper or thesis (p-values, confidence intervals, percentages, means, sample sizes) and asks about what does not fit: ./plugins/apei-research/skills/stats-check/
+- apei-web: ./plugins/apei-web/README.md
+  - a11y-check: Finds accessibility mistakes that the source proves, in HTML, JSX, TSX, Vue, Svelte, Angular, and CSS: ./plugins/apei-web/skills/a11y-check/
+  - frontend-design: Helps design and build interfaces that fit their content and brand instead of looking generated - type, color, spacing, real copy, every state, motion, dark mode: ./plugins/apei-web/skills/frontend-design/
+  - locale-check: Compares translation files with their source - missing keys, lost or translated placeholders, broken ICU messages, missing plural forms, damaged encoding: ./plugins/apei-web/skills/locale-check/
+  - site-check: Checks a built static site before publishing - broken links and anchors, titles, canonical, hreflang, noindex left on, sitemap, JSON-LD, social images, localhost and template leftovers: ./plugins/apei-web/skills/site-check/
+  - theme-contrast: Measures the contrast of a theme's color tokens against WCAG 2.2 in light, dark, and every named theme, from CSS variables, Tailwind v4 @theme, shadcn/ui, and daisyUI: ./plugins/apei-web/skills/theme-contrast/
 
 ## Review agents and hooks
-- Review a finished diff with fresh context: ./.claude/agents/diff-reviewer.md
-- Try to disprove a claim such as "tests pass": ./.claude/agents/claim-verifier.md
-- Trace untrusted input to an exploitable effect: ./.claude/agents/security-reviewer.md
-- Hooks for irreversible commands, credential writes, and the optional proof gate: ./hooks/hooks.json
+- Review a finished diff with fresh context: ./agents/diff-reviewer.md
+- Try to disprove a claim such as "tests pass": ./agents/claim-verifier.md
+- Trace untrusted input to an exploitable effect: ./agents/security-reviewer.md
+- Check a written report against its sources: ./agents/research-verifier.md
+- Workflows with many agents (verify findings, check claims, sweep a change): ./docs/workflows.md
+- Hooks for irreversible commands, credential writes, secret files, weakened tests, and the optional proof gate: ./hooks/hooks.json
 - GitHub Action for pull requests: ./action.yml
 
 ## Running Claude Code
@@ -95,10 +162,10 @@ Do not read every file. Resolve your task to one file below, open it, act.
 - Consequential research and source-verified comparisons beyond coding: ./prompts/english/agents/evidence-driven-research-prompt.md
 
 ## Methodology & guides
-- APEI walkthrough: ./prompts/english/workflows/iterative-development-guide.md
+- APEI cycle guide: ./prompts/english/workflows/iterative-development-guide.md
 - Prompt selection (single source): ./prompts/english/workflows/prompt-selector-guide.md
 - Troubleshooting router: ./prompts/english/workflows/troubleshooting-guide.md
-- Team / stack customization: ./prompts/english/workflows/best-practices-customization-guide.md
+- Where each rule belongs, and measuring it: ./prompts/english/workflows/best-practices-customization-guide.md
 - .claude/ setup and prompt placement: ./prompts/english/workflows/claude-code-setup-guide.md
 - Examples: ./prompts/english/examples/
 

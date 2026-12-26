@@ -4,7 +4,8 @@ Two measurements: whether the `find-prompt` routing table leads a model to the r
 
 ## What's here
 
-- `cases/find-prompt-routing.jsonl` — 49 realistic tasks, at least one for every file in the routing table of `.claude/skills/find-prompt/SKILL.md`, each with the file it should resolve to.
+- `cases/find-prompt-routing.jsonl` — 49 realistic tasks, at least one for every file in the routing table of `skills/find-prompt/SKILL.md`, each with the file it should resolve to.
+- `cases/blind-requests.jsonl` — 150 messages written by an agent that had not seen the skills, 30 of them in Turkish. See [Blind requests](#blind-requests).
 - `run_routing_eval.py` — runs two tiers:
   1. **Static** (always runs, no dependencies): checks that the table, the files, and the cases agree. Every routed file exists, every routed file has a case, and no case expects a file the table does not route to. It catches renamed prompts, rows nobody tests, and stale cases, with no API cost.
   2. **Live** (runs with `ANTHROPIC_API_KEY` or `--claude`): sends each task to `claude-haiku-5-5` with the routing table as context and checks whether the model's answer matches the expected file. This is the actual trigger-accuracy measurement — static tier alone can't catch "routes to a file that exists but is the wrong one."
@@ -26,6 +27,19 @@ Wired into CI (`.github/workflows/quality-gate.yml`): the static tier runs in th
 ## When to add a case
 
 Whenever a row is added to the `find-prompt` routing table, add one realistic task here that should hit it — that's what turns "the table says X routes to Y" into "we've verified X actually routes to Y." The static tier fails until the case exists.
+
+## Blind requests
+
+Our own trigger cases are written by people who know the descriptions. So on 24 December 2026 an agent that saw only a list of topics wrote 150 messages as users type them: short, rambling, misspelled, 30 in Turkish, some with pasted code. 40 of them need no skill, although several share words with one. A second agent, which saw only the messages and the descriptions of all 63 skills, chose a skill or none for each.
+
+| Messages | Result |
+|---|---|
+| 40 ordinary ones | none chosen for all 40 |
+| 110 that a check or guide could serve | a skill chosen for 109, in our judgment a sensible one each time. For the last one the flaw was visible in the message itself |
+
+Two earlier readers with slightly older descriptions agreed with each other in 148 of 150 cases. The file keeps the last choice per message, so that you can disagree.
+
+What this does not show: these agents were asked to choose, and in a real session nobody asks. All skills were in view, without other plugins around them. No message asked for the skills that the file never names, such as `deck-check`, `stats-check`, and `caption-check`, which are newer than the messages.
 
 ## Review benchmark
 
