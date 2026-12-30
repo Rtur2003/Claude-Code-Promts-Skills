@@ -5,17 +5,21 @@ Standard library only.
 
 import json
 import re
+from urllib.parse import unquote
 
 import plaintext
 
-DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"<>\u201c\u201d]+", re.I)
+# Journals of Wiley, the American Meteorological Society, and others before about 2003 have angle brackets in the DOI:
+# 10.1175/1520-0469(1963)020<0130:DNF>2.0.CO;2
+ANGLE = r"<[^\s<>\"]{1,60}>\d\.\d\.[A-Z]{2};\d(?:-[\w#@*])?"
+DOI = re.compile(rf"\b10\.\d{{4,9}}/[^\s\"<>\u201c\u201d]+(?:{ANGLE})?", re.I)
 ARXIV_NEW = re.compile(r"(?:arxiv\s*[:.]\s*|arxiv\.org/(?:abs|pdf|html)/|10\.48550/arxiv\.)(\d{4}\.\d{4,6})(v\d+)?", re.I)
 ARXIV_OLD = re.compile(r"(?:arxiv\s*:\s*|arxiv\.org/(?:abs|pdf)/|10\.48550/arxiv\.)([a-z-]+(?:\.[A-Z]{2})?/\d{7})(v\d+)?", re.I)
 PMID = re.compile(r"(?:\bpmid\s*:?\s*|pubmed\.ncbi\.nlm\.nih\.gov/|ncbi\.nlm\.nih\.gov/pubmed/)(\d{1,8})\b", re.I)
 ISBN = re.compile(r"\bisbn(?:-1[03])?\s*:?\s*((?:97[89][- \u2010-\u2013]?)?(?:\d[- \u2010-\u2013]?){9}[\dXx])\b", re.I)
 RFC = re.compile(r"(?:\bRFC[\s-]?|(?:rfc-editor\.org|datatracker\.ietf\.org|tools\.ietf\.org)/(?:rfc|doc|html|info)(?:/html)?/rfc)(\d{1,5})\b", re.I)
 URL = re.compile(r"https?://[^\s\"<>{}\\^`|]+")
-LATEX = {r"\ss": "ß", r"\o": "ø", r"\O": "Ø", r"\ae": "æ", r"\AE": "Æ", r"\aa": "å", r"\AA": "Å", r"\l": "ł", r"\L": "Ł", r"\i": "i", r"\j": "j", r"\oe": "œ", r"\&": "&", r"\%": "%", r"\_": "_", r"\$": "$", r"\#": "#"}
+LATEX = {r"\ss": "ß", r"\o": "ø", r"\O": "Ø", r"\ae": "æ", r"\AE": "Æ", r"\aa": "å", r"\AA": "Å", r"\l": "ł", r"\L": "Ł", r"\i": "i", r"\j": "j", r"\oe": "œ", r"\&": "&", r"\%": "%", r"\_": "_", r"\$": "$", r"\#": "#", r"\textless": "<", r"\textgreater": ">"}
 
 
 class Ref:
@@ -39,8 +43,11 @@ class Ref:
 def clean_doi(text):
     """The DOI without the punctuation and markup around it."""
     text = re.sub(r"\\([_%&#$])", r"\1", text)
-    text = re.sub(r"%2[fF]", "/", text)
-    text = re.split(r"[\]}|,;'](?:\s|$)|\]\(|\\|\*\*|`|&(?:lt|gt|quot);|#|\?(?=[a-z]+=)", text)[0]
+    text = re.sub(r"(?i)%(?:2F|28|29|3[ABCE])", lambda m: unquote(m.group()), text)
+    angle = re.search(ANGLE, text.replace("&lt;", "<").replace("&gt;", ">"), re.I)
+    if angle:
+        return angle.string[:angle.end()]
+    text = re.split(r"\}\{|[\]}|,;'](?:\s|$)|\]\(|\\|\*\*|`|&(?:lt|gt|quot);|#|\?(?=[a-z]+=)", text)[0]
     while text:
         if text[-1] in ".,;:'!?*_`\u2019\u201d]}>/" or text[-1] == ")" and text.count("(") < text.count(")"):
             text = text[:-1]
@@ -76,7 +83,9 @@ class BibError(ValueError):
 def plain(text):
     """The text of a BibTeX value: accents become letters, braces and commands go."""
     text = re.sub(r"\\url\{([^{}]*)\}", r"\1", text)
-    text = re.sub(r"\{?\\([`'^\"~=.uvHtcdbkr])\s*\{?\\?([A-Za-z])\}?\}?", lambda m: accent(m.group(1), m.group(2)), text)
+    text = re.sub(r"\\href\s*\{[^{}]*\}", "", text)  # the second part is what the reader sees
+    # \c c is an accent; \copyright and \textit are not.
+    text = re.sub(r"\{?\\([`'^\"~=.]|[uvHtcdbkr](?![A-Za-z]))\s*\{?\\?([A-Za-z])\}?\}?", lambda m: accent(m.group(1), m.group(2)), text)
     for command, letter in LATEX.items():
         text = re.sub(re.escape(command) + (r"(?![A-Za-z])\s*" if command[1].isalpha() else ""), letter, text)
     text = re.sub(r"\\(?:emph|textit|textbf|texttt|textsc|mathrm|text)\b\s*", "", text)
@@ -202,7 +211,8 @@ def _bib_ref(ref):
     match = re.search(r"(?<!\d)(1[5-9]\d\d|20\d\d)(?!\d)", fields.get("year") or fields.get("date") or "")
     ref.year = match.group() if match else ""
     if fields.get("doi"):
-        found = DOI.search(plain(fields["doi"].replace("\\_", "_")).replace(" ", ""))
+        value = re.sub(r"\$([<>])\$", r"\1", fields["doi"].replace("\\_", "_"))
+        found = DOI.search(plain(value).replace(" ", "")) or DOI.search(value)
         ref.doi = clean_doi(found.group()) if found else fields["doi"].strip()
         if re.fullmatch(r"(?:https?://doi\.org/)?(?:10/)?[a-z0-9]{3,8}", ref.doi, re.I) and "10" in ref.doi[:22]:
             ref.doi, ref.url = "", f"https://doi.org/{ref.doi.rpartition('/')[2]}"  # a short DOI of shortdoi.org, which the registries cannot search
@@ -268,6 +278,8 @@ def ris(path, text):
             ref.doi = clean_doi(found.group()) if found else value
         elif tag == "SN" and re.fullmatch(r"[\d -]{10,17}[\dXx]?", value) and len(re.sub(r"[^\dXx]", "", value)) in (10, 13):
             ref.isbn = re.sub(r"[^\dXx]", "", value).upper()
+        elif tag in ("T2", "BT") and ref.kind in ("chap", "conf", "cpaper"):
+            ref.fields["booktitle"] = value
         elif tag == "UR":
             ref.url = value
         elif tag == "ID":
@@ -289,6 +301,8 @@ def csl(path, text):
         ref.own = True
         ref.title = str(item.get("title", ""))
         ref.authors = [str(a.get("family") or a.get("literal") or "") for a in item.get("author", []) if isinstance(a, dict)]
+        if ref.kind in ("chapter", "paper-conference"):
+            ref.fields["booktitle"] = str(item.get("container-title") or "")
         try:
             ref.year = str(item["issued"]["date-parts"][0][0])
         except (KeyError, IndexError, TypeError):

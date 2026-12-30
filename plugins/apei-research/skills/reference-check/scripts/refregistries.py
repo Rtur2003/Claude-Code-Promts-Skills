@@ -14,8 +14,10 @@ import xml.etree.ElementTree as ElementTree
 from urllib.parse import quote, urlsplit
 
 MISSING = "missing"
+GROUP = re.compile(r"\b(collaborations?|consortium|team|group|developers|project|community)\b", re.I)
 AGENT = "reference-check/4.0 (Python urllib)"
 # Seconds between two requests to a host. Sources: the terms of each service, listed in references/registries.md.
+PATIENCE = {"export.arxiv.org": 90}  # seconds; it took 44 for three ids on 30 December 2026, others answer within a few
 PAUSE = {"api.crossref.org": 1.1, "export.arxiv.org": 3.1, "eutils.ncbi.nlm.nih.gov": 0.4, "openlibrary.org": 1.1, "api.datacite.org": 0.3, "doi.org": 0.5, "www.rfc-editor.org": 0.5}
 LAST = {}
 MAILTO = ""  # only what the user passes with --mailto
@@ -28,7 +30,7 @@ class Unknown(str):
 
 class Record:
     def __init__(self, source, title="", authors=(), year="", titles=(), notices=(), doi="", obsoleted=(), comment=""):
-        self.source, self.title, self.authors, self.year, self.doi = source, title, list(authors), str(year or ""), doi
+        self.source, self.title, self.authors, self.year, self.doi = source, title, [a for a in authors if a.strip()], str(year or ""), doi
         self.titles = [t for t in (title, *titles) if t]
         self.notices, self.obsoleted, self.comment = list(notices), list(obsoleted), comment
 
@@ -41,10 +43,10 @@ def fetch(url):
         if wait > 0:
             time.sleep(wait)
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/json, application/atom+xml, */*;q=0.5"}), timeout=30) as answer:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/json, application/atom+xml, */*;q=0.5"}), timeout=PATIENCE.get(host, 30)) as answer:
                 return answer.status, answer.read(20_000_000)
         except urllib.error.HTTPError as error:
-            if error.code not in (429, 503) or attempt == 2:
+            if error.code not in (429, 500, 502, 503, 504) or attempt == 2:
                 return error.code, error.read(2000)
             delay = error.headers.get("Retry-After", "")
             time.sleep(min(int(delay) if delay.isdigit() else 5 * (attempt + 1), 30))
@@ -161,6 +163,12 @@ def datacite(dois):
 ATOM, ARXIV = "{http://www.w3.org/2005/Atom}", "{http://arxiv.org/schemas/atom}"
 
 
+def last_name(name):
+    """The last word, or all of "LIGO Scientific Collaboration"."""
+    words = name.split()
+    return name if words and GROUP.search(words[-1]) else words[-1] if words else ""
+
+
 def arxiv(ids):
     result = {}
     waiting = chunks(ids, 50)
@@ -189,7 +197,7 @@ def arxiv(ids):
             number = re.sub(r"^.*?/abs/|v\d+$", "", entry.findtext(ATOM + "id", "").strip())
             found = next((i for i in group if i.lower() == number.lower() or i.split("/")[-1] == number.split("/")[-1]), None)
             if found:
-                result[found] = Record("arXiv", " ".join(entry.findtext(ATOM + "title", "").split()), [a.findtext(ATOM + "name", "").split()[-1] for a in entry.iter(ATOM + "author") if a.findtext(ATOM + "name", "").split()],
+                result[found] = Record("arXiv", " ".join(entry.findtext(ATOM + "title", "").split()), [last_name(a.findtext(ATOM + "name", "")) for a in entry.iter(ATOM + "author")],
                                        entry.findtext(ATOM + "published", "")[:4], comment=entry.findtext(ARXIV + "comment", ""))
         for number in group:  # an unknown id is left out of the answer, without an error
             result.setdefault(number, MISSING)

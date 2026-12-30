@@ -202,7 +202,11 @@ def looks_like_key(key, known):
 
 def offline(report, refs):
     for ref in refs:
-        if ref.isbn and not isbn_ok(ref.isbn):
+        if ref.isbn and issn_ok(ref.isbn):
+            report.checked += 1
+            report.add(LOW, "issn-not-isbn", ref.path, ref.line, f"{ref.isbn[:4]}-{ref.isbn[4:]} is the ISSN of a journal, not an ISBN. Reference managers export it this way; move it to the issn field.", ref.name, ref.lines)
+            ref.isbn = ""
+        elif ref.isbn and not isbn_ok(ref.isbn):
             report.checked += 1
             report.add(HIGH, "isbn-checksum", ref.path, ref.line, f"ISBN {ref.isbn} is not valid: {'it has ' + str(len(ref.isbn)) + ' digits' if len(ref.isbn) not in (10, 13) else 'the check digit is wrong'}. Copy it again from the book or the catalog.", ref.name, ref.lines)
             ref.isbn = ""
@@ -230,6 +234,10 @@ def isbn_ok(isbn):
     if len(isbn) == 13 and isbn.isdigit():
         return isbn[:3] in ("978", "979") and sum(int(c) * (3 if i % 2 else 1) for i, c in enumerate(isbn)) % 10 == 0
     return False
+
+
+def issn_ok(number):
+    return bool(re.fullmatch(r"\d{7}[\dX]", number)) and sum((8 - i) * (10 if c == "X" else int(c)) for i, c in enumerate(number)) % 11 == 0
 
 
 def arxiv_problem(number, today=None):
@@ -327,7 +335,7 @@ def lookup(report, refs, args):
         tables[name] = ask(found) if found else {}
     silent, elsewhere = defaultdict(list), defaultdict(int)
     for ref in refs:
-        asked = [n for n in ("doi", "arxiv", "pmid", "isbn", "rfc") if getattr(ref, n)]
+        asked, books, confirmed = [n for n in ("doi", "arxiv", "pmid", "isbn", "rfc") if getattr(ref, n)], 0, 0
         for name in asked:
             value = getattr(ref, name)
             answer = tables[name].get(value)
@@ -339,10 +347,13 @@ def lookup(report, refs, args):
                 silent[str(answer)].append(ref)
                 continue
             report.checked += 1
-            judge(report, ref, name, value, answer, len(asked))
-        if not asked and searchable(ref):
+            of_a_book = judge(report, ref, name, value, answer, len(asked))
+            books += bool(of_a_book)
+            confirmed += not of_a_book and answer != registries.MISSING
+        # The number of the book says nothing about the chapter, so the chapter is searched like a work without a number.
+        if not asked and searchable(ref) or books and not confirmed:
             if args.no_search:
-                silent["it has no identifier, and --no-search is set"].append(ref)
+                silent["its number is that of the whole book, and --no-search is set" if books else "it has no identifier, and --no-search is set"].append(ref)
             else:
                 without_identifier(report, ref, silent)
     for reason, group in silent.items():
@@ -377,11 +388,11 @@ def judge(report, ref, name, value, answer, asked):
             where = {"doi": "doi.org", "arxiv": "arXiv", "pmid": "PubMed", "rfc": "the RFC Editor"}[name]
             add(HIGH, "not-found", f"{shown} does not exist at {where}. Look the work up by its title before you correct the number; the work itself may be invented.", ref.name)
         return
-    verdict(add, ref, answer, shown, name)
+    return verdict(add, ref, answer, shown, name)
 
 
 def verdict(add, ref, record, shown, name):
-    """Compares the reference with the record, and reports retractions."""
+    """Compares the reference with the record, and reports retractions. True when the number is that of the book around the work."""
     source = record.source
     aware = re.search(r"retract|withdrawn", f"{ref.title} {ref.text} {ref.fields.get('note', '')}", re.I)
     kinds = [n for n in record.notices if n[0] in GONE]
@@ -401,11 +412,17 @@ def verdict(add, ref, record, shown, name):
     likeness, comparable = title_match(ref, record)
     if not comparable:
         return
-    names = [key_of(a) for a in record.authors if key_of(a)]
+    if likeness < 0.55 and name == "doi" and "/zenodo." in shown.lower() and same_software(ref, record):
+        likeness = 0.55
     mine = [key_of(a) for a in ref.authors if key_of(a) and key_of(a) != "others"] if ref.own else []
     text = f" {key_of(ref.text)} "
+    names = [repaired(a, mine or text.split()) for a in record.authors if key_of(a)]
     first_known = bool(names) and (any(same_name(names[0], m) for m in mine) if mine else f" {names[0]} " in text or names[0].split()[-1] in text.split())
     any_known = first_known or bool(mine and any(same_name(n, m) for n in names for m in mine[:1]))
+    if likeness < 0.55 and name in ("doi", "isbn") and of_the_book(ref, record):
+        if name == "doi":
+            add(LOW, "title-differs", f"{shown} belongs to the whole book, \"{apei_report.one_line(record.title, 120)}\", not to this chapter. Use the DOI of the chapter if it has one.", ref.title or ref.text)
+        return True
     if likeness < 0.55:
         severity = MEDIUM if any_known or name == "isbn" else HIGH
         add(severity, "wrong-work", f"{shown} belongs to another work: \"{apei_report.one_line(record.title, 120)}\"" + (f" by {record.authors[0]}" + (" and others" if len(record.authors) > 1 else "") if record.authors else "") +
@@ -415,7 +432,10 @@ def verdict(add, ref, record, shown, name):
         add(LOW, "title-differs", f"{source} has another title for {shown}: \"{apei_report.one_line(record.title, 140)}\".", ref.title or ref.text)
     if name == "isbn":
         return
-    if names and (mine or not ref.own) and not any_known and (mine or len(ref.text.split()) > 8):
+    groups = names and any(registries.GROUP.search(a) for a in (record.authors[0], *ref.authors[:1]))
+    if groups and mine and not any_known:
+        add(LOW, "author-order", f"{source} names {record.authors[0]} first for {shown}, the reference {ref.authors[0]}. One of them is a group, so compare the lists yourself.", ref.text)
+    elif names and (mine or not ref.own) and not any_known and (mine or len(ref.text.split()) > 8):
         add(MEDIUM, "author-mismatch", f"{source} names {', '.join(record.authors[:3])}{' and others' if len(record.authors) > 3 else ''} as authors of {shown}. The first author is not in the reference.", ref.text)
     elif mine and names and not first_known:
         add(LOW, "author-order", f"The first author of {shown} is {record.authors[0]}, whom the reference does not name.", ref.text)
@@ -424,7 +444,9 @@ def verdict(add, ref, record, shown, name):
         gap = min((abs(int(ref.year) - y) for y in years), default=0)
         if name in ("arxiv", "rfc") and int(ref.year) >= years[0] and gap <= 5:
             return  # the year of the later journal version
-        if gap > 1:
+        if gap >= 1 and source == "DataCite" and int(ref.year) < min(years):
+            add(LOW, "year-differs", f"{source} dates {shown} to {record.year}, the reference to {ref.year}. A DOI for all versions of software or data carries the year of the newest one.", record.title)
+        elif gap > 1:
             add(MEDIUM, "year-mismatch", f"{source} dates {shown} to {record.year}, the reference to {ref.year}.", record.title)
         elif gap == 1:
             add(LOW, "year-differs", f"{source} dates {shown} to {record.year}, the reference to {ref.year}. Online and print often differ by a year.", record.title)
@@ -432,6 +454,36 @@ def verdict(add, ref, record, shown, name):
 
 def same_name(a, b):
     return a == b or a.split()[-1] == b.split()[-1] or a in b.split() or b in a.split() or difflib.SequenceMatcher(None, a, b).ratio() >= 0.85
+
+
+def of_the_book(ref, record):
+    """A chapter or a paper in proceedings is often given with the number of the volume around it. Titles of volumes
+    share most of their words, so they have to be the same, up to a subtitle, and must not differ in a number."""
+    bare = lambda title: re.sub(r"^(?:the|a|an) ", "", key_of(title))
+    book = bare(reflist.plain(ref.fields.get("booktitle", "")))
+    for title in map(bare, record.titles if book else ()):
+        short, long = sorted((book, title), key=len)
+        digits = [set(re.findall(r"\d+", t)) for t in (book, title)]
+        if (short == long or len(short.split()) >= 3 and long.startswith(short + " ")) and (digits[0] == digits[1] or not all(digits)):
+            return True
+    return False
+
+
+def repaired(author, known):
+    """The name for comparing. A letter that the registry itself lost ("N\ufffdd\ufffdlec") fits any letter."""
+    if "\ufffd" in author:
+        pattern = r"\w{1,2}".join(re.escape(key_of(part)) for part in re.split("\ufffd+", author))
+        return next((k for k in known if re.fullmatch(pattern, k)), key_of(author))
+    return key_of(author)
+
+
+def same_software(ref, record):
+    """Zenodo names a release "owner/repository: v1.2", and the reference names the program."""
+    for one, others in ((record.title, [ref.title or ref.text]), (ref.title, record.titles)):
+        match = re.match(r"[\w.-]+/([\w.-]+)", one)
+        if match and len(key_of(match.group(1))) >= 4 and any(f" {key_of(match.group(1))} " in f" {key_of(o)} " for o in others):
+            return True
+    return False
 
 
 def title_match(ref, record):
