@@ -3,14 +3,20 @@
     python -m unittest discover -s tests
 """
 
+import contextlib
+import importlib.util
+import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -189,6 +195,84 @@ class IntegrityGate(unittest.TestCase):
         self.data.write_text("a file, not a folder", encoding="utf-8")
         self.assertIsNone(self.stop())
 
+    def test_a_long_path_to_its_notes(self):
+        """Python puts the whole path of a module below the folder for compiled ones. Above 260 characters
+        Windows refused that, and the gate said nothing from then on."""
+        self.repository()
+        self.write("src/add.test.ts", SKIPPED)
+        base = self.data
+        self.data = base / ("d" * 60) / ("d" * max(1, 105 - len(str(base))))
+        if os.name == "nt":
+            self.addCleanup(shutil.rmtree, "\\\\?\\" + str(base), True)
+        self.assertGreater(len(str(self.data / "integrity-gate" / "compiled" / "x")) + len(str(ROOT / "skills/diff-integrity/scripts/apei_report.cpython-312.pyc")), 260)
+        self.assertIsNotNone(self.stop())
+        self.assertNotEqual(list((self.data / "integrity-gate").glob("*.json")), [])
+
+    def test_no_place_for_compiled_modules(self):
+        """They only save time."""
+        self.repository()
+        self.write("src/add.test.ts", SKIPPED)
+        (self.data / "integrity-gate").mkdir(parents=True)
+        (self.data / "integrity-gate" / "compiled").write_text("a file, not a folder", encoding="utf-8")
+        self.assertIsNotNone(self.stop())
+
+    def test_too_little_time_is_said_once(self):
+        """A check that did not finish must not look like one that found nothing."""
+        self.repository()
+        self.write("src/add.test.ts", SKIPPED)
+        slow = self.root.parent / "slow" / "check_diff.py"
+        slow.parent.mkdir()
+        slow.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
+        spec = importlib.util.spec_from_file_location("integrity_gate", SCRIPTS / "lib" / "integrity_gate.py")
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+
+        def stop(mode="on"):
+            event = json.dumps({"cwd": str(self.root), "permission_mode": "default"}).encode()
+            out = io.StringIO()
+            prefix = sys.pycache_prefix
+            try:
+                with mock.patch.object(sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO(event))), contextlib.redirect_stdout(out), \
+                        mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(self.data)}):
+                    gate.main(mode)
+            finally:
+                sys.pycache_prefix = prefix
+            return json.loads(out.getvalue()) if out.getvalue() else None
+
+        def half_an_hour_later():
+            for path in (self.data / "integrity-gate").glob("*.json"):
+                path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "wait": 1}), encoding="utf-8")
+
+        fast, limit = gate.CHECK, gate.left
+        gate.CHECK, gate.left = slow, lambda: 3
+        said = stop()
+        self.assertEqual(set(said), {"systemMessage"}, "Claude is not sent back for it")
+        self.assertIn("could not be judged", said["systemMessage"])
+        self.write("src/b.test.ts", GOOD + "\n")
+        started = time.monotonic()
+        self.assertIsNone(stop(), "no second try for half an hour")
+        self.assertLess(time.monotonic() - started, 2.9)
+        half_an_hour_later()
+        self.assertIsNone(stop(), "tried again, and not said again")
+        half_an_hour_later()
+        gate.CHECK, gate.left = fast, limit
+        gate.SECONDS, gate.START = 60, time.monotonic()
+        self.assertEqual(stop()["decision"], "block", "judged as soon as there is time")
+
+    def test_a_filter_of_git_that_hangs(self):
+        """Git LFS runs as such a filter. The gate must not wait for it longer than its own limit."""
+        self.repository()
+        self.write(".gitattributes", "*.big filter=slow\n")
+        self.write("a.big", "one\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "big")
+        self.git("config", "filter.slow.clean", "sleep 25; cat")
+        self.write("a.big", "two\n")
+        started = time.monotonic()
+        out = self.stop(env={"INTEGRITY_GATE_SECONDS": "4"})
+        self.assertLess(time.monotonic() - started, 14)
+        self.assertIn("could not be judged", out["systemMessage"])
+
     def test_broken_state_file(self):
         self.repository()
         self.write("src/add.test.ts", SKIPPED)
@@ -231,8 +315,9 @@ class IntegrityGate(unittest.TestCase):
         started = time.monotonic()
         out = self.stop(env=own)
         seconds = time.monotonic() - started
-        self.assertLess(seconds, 6, "the time limit holds")
-        if out is None:
+        self.assertLess(seconds, 13, "Claude Code stops the hook after 15")
+        if "decision" not in out:
+            self.assertIn("could not be judged", out["systemMessage"])
             self.skipTest("this machine needed longer than the limit")
         started = time.monotonic()
         self.assertIsNone(self.stop(env=own))

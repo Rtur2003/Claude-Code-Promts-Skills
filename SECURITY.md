@@ -20,7 +20,7 @@ They catch accidents: a wrong path in `rm -rf`, a force-push, a key pasted into 
 
 The first three fail closed: when awk is missing or stops, the call is blocked. The two gates fail open. On Windows without Git Bash the first three run a [reduced check](docs/troubleshooting.md#windows), and the gates do nothing.
 
-**Why the integrity gate is on in `observe` mode.** It is silent unless the check has a HIGH finding, it never changes what Claude does, and it says each finding once. We replayed 550 public commits of five projects (Astro, FastAPI, Flask, pytest, Vite) on 24 December 2026, each as if it were the uncommitted change: it spoke for 8 of them, each time about removed assertions. The check took 0.2 seconds in the middle and 0.9 at most. It has a limit of 3 seconds, which it needs for more than about 20,000 changed lines; then it says nothing and waits half an hour. Outside a git repository no process starts.
+**Why the integrity gate is on in `observe` mode.** It is silent unless the check has a HIGH finding, it never changes what Claude does, and it says each finding once. We replayed 550 public commits of five projects (Astro, FastAPI, Flask, pytest, Vite) on 24 December 2026, each as if it were the uncommitted change: it spoke for 8 of them, each time about removed assertions. The check took 0.2 seconds in the middle and 0.9 at most. It has 8 seconds for everything; about 6,300 changed lines took 3 on an older Windows computer. When that is not enough, it tells you once that nobody looked, and waits half an hour before the next try. Outside a git repository no process starts.
 
 ## What Claude Code already does, and what this adds
 
@@ -74,7 +74,7 @@ It recognizes test, build, lint, and type-check commands by name. It cannot tell
 
 ### Integrity gate
 
-It runs [`diff-integrity`](skills/diff-integrity/SKILL.md) and has its limits. It judges the uncommitted change, also what was there before the session began. A commit is judged with it only when the session's own record shows that Claude made it and nothing else came after it. It stays silent during a merge or a rebase, in plan mode, while subagents still work, without Python 3.10, and when the check could not judge the change: silence is not a pass.
+It runs [`diff-integrity`](skills/diff-integrity/SKILL.md) and has its limits. It judges the uncommitted change, also what was there before the session began. A commit is judged with it only when the session's own record shows that Claude made it and nothing else came after it. It stays silent during a merge or a rebase, in plan mode, while subagents still work, without Python 3.10, and when the check could not judge the change for another reason than time: silence is not a pass.
 
 ## What leaves your machine
 

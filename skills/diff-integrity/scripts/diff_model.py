@@ -211,8 +211,13 @@ def is_test_file(file):
     return file.suffix in CODE_EXT and not GENERATED.search(file.path) and bool(named) and not FIXTURE_DIR.search(file.path)
 
 
+PROSE = re.compile(r"\s*(//|;;|#(?!!?\[|expect\(|_)|\*|/\*|\{/\*|<!--|--\s)")
+
+
+@functools.lru_cache(maxsize=4096)
 def is_prose(text):
-    return bool(re.match(r"\s*(//|;;|#(?!!?\[|expect\(|_)|\*|/\*|\{/\*|<!--|--\s)", text))
+    """Asked about ten times for each line, by one rule after the other."""
+    return bool(PROSE.match(text))
 
 
 def in_quotes(text, position):
