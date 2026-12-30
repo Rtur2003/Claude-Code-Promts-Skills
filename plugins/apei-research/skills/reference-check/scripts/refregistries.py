@@ -166,7 +166,7 @@ ATOM, ARXIV = "{http://www.w3.org/2005/Atom}", "{http://arxiv.org/schemas/atom}"
 def last_name(name):
     """The last word, or all of "LIGO Scientific Collaboration"."""
     words = name.split()
-    return name if words and GROUP.search(words[-1]) else words[-1] if words else ""
+    return " ".join(words) if words and GROUP.search(words[-1]) else words[-1] if words else ""
 
 
 def arxiv(ids):

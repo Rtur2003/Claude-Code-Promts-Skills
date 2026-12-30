@@ -145,7 +145,7 @@ class Registries(Base):
         self.assertEqual(found("Seaborn: statistical data visualization", "{The seaborn developers}", "2016", release), [("LOW", "author-order"), ("LOW", "title-differs"), ("LOW", "year-differs")])
         self.assertEqual(found("Seaborn: statistical data visualization", "Nobody, N", "2018", release), [("LOW", "title-differs"), ("MEDIUM", "author-mismatch")])
         self.assertEqual(found("Coral reefs and the sea", "Nobody, N", "2018", release), [("HIGH", "wrong-work")])
-        self.assertEqual([registries.last_name(n) for n in ("Ada Vaswani", "The LIGO Scientific Collaboration", "")], ["Vaswani", "The LIGO Scientific Collaboration", ""])
+        self.assertEqual([registries.last_name(n) for n in ("Ada Vaswani", " The LIGO Scientific\n Collaboration", "")], ["Vaswani", "The LIGO Scientific Collaboration", ""])
 
     def test_a_name_that_the_registry_damaged(self):
         """Crossref holds N\ufffdd\ufffdlec for Nedelec at 10.1007/BF01389668."""
