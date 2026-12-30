@@ -5,8 +5,8 @@ Judges the uncommitted change, plus the commits of this session where that is ce
 that line and every commit after it does too. A branch switch, a pull, or a commit made elsewhere
 ends the walk.
 
-It prints one JSON object or nothing. Every problem ends in silence: a check that could not run is
-no reason to keep Claude from finishing.
+It prints one JSON object or nothing. No problem keeps Claude from finishing. When the time ran out,
+the user is told once, because silence would read as "nothing found".
 """
 
 import hashlib
@@ -21,8 +21,9 @@ import sys
 import time
 from pathlib import Path
 
-# For the check, about 20,000 changed lines; a longer one is stopped and says nothing. The tests allow more on a slow machine.
-SECONDS = float(os.environ.get("INTEGRITY_GATE_SECONDS") or 3)
+# For everything together; the hook itself is stopped after 15. The tests allow more on a slow machine.
+SECONDS = float(os.environ.get("INTEGRITY_GATE_SECONDS") or 8)
+START = time.monotonic()
 SHOWN = 6
 COMMITTED = re.compile(rb"\[[^\[\]\n\"\\]{1,200} ([0-9a-f]{7,40})\] ")
 CHECK = Path(__file__).resolve().parents[3] / "skills" / "diff-integrity" / "scripts" / "check_diff.py"
@@ -31,8 +32,31 @@ ENV = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT
        "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "false"}
 
 
+def left():
+    return max(0.1, SECONDS - (time.monotonic() - START))
+
+
+def run(command, folder=None):
+    """(exit code, output). Raises TimeoutExpired in time, also when a program that git started, such as a filter,
+    keeps the pipe open: subprocess.run would wait for that one on Windows."""
+    process = subprocess.Popen(command, cwd=folder, env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=os.name != "nt")
+    try:
+        out, _ = process.communicate(timeout=left())
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            process.kill()
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        raise
+    return process.returncode, out
+
+
 def git(top, *args):
-    return subprocess.run(["git", "-C", top, *args], capture_output=True, stdin=subprocess.DEVNULL, env=ENV, timeout=SECONDS, check=True).stdout
+    code, out = run(["git", "-C", top, *args])
+    if code:
+        raise OSError("git failed")
+    return out
 
 
 def session_base(top, transcript):
@@ -67,29 +91,25 @@ def state_of(top, head, base, status):
 
 def compiled(cache):
     """Keeps the compiled modules of the check in the plugin's data folder, because the check itself
-    writes none. That takes about half of its time away."""
-    sys.pycache_prefix = str(cache)
-    for source in CHECK.parent.glob("*.py"):
-        target = Path(importlib.util.cache_from_source(str(source)))
-        if source != CHECK and not (target.is_file() and target.stat().st_mtime >= source.stat().st_mtime):
-            py_compile.compile(str(source), str(target))
-    ENV["PYTHONPYCACHEPREFIX"] = str(cache)
+    writes none. That takes about half of its time away. Without them it is only slower."""
+    folder = os.path.abspath(cache)
+    if os.name == "nt" and folder[1:2] == ":":
+        folder = "\\\\?\\" + folder         # Python puts the whole path of the source below it, and Windows stops at 260 characters
+    sys.pycache_prefix = folder
+    try:
+        for source in CHECK.parent.glob("*.py"):
+            target = Path(importlib.util.cache_from_source(str(source)))
+            if source != CHECK and not (target.is_file() and target.stat().st_mtime >= source.stat().st_mtime):
+                py_compile.compile(str(source), str(target))
+    except OSError:
+        return
+    ENV["PYTHONPYCACHEPREFIX"] = folder
 
 
 def judge(top, base):
-    """The findings of check_diff.py, or None when it could not judge the change in time."""
-    process = subprocess.Popen([sys.executable, str(CHECK), "--base", base, "--format", "json"], cwd=top, env=ENV, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=os.name != "nt")
-    try:
-        out, _ = process.communicate(timeout=SECONDS)
-    except subprocess.TimeoutExpired:
-        if os.name == "nt":
-            process.kill()
-        else:
-            os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
-        return None
-    if process.returncode not in (0, 1):
+    """The findings of check_diff.py, or None when it could not judge the change. Raises TimeoutExpired."""
+    code, out = run([sys.executable, str(CHECK), "--base", base, "--format", "json"], top)
+    if code not in (0, 1):
         return None
     return json.loads(out.decode("utf-8", "replace"))["findings"]
 
@@ -121,10 +141,6 @@ def main(mode):
     # In the middle of a merge or a rebase the change is mostly the work of others.
     if any(os.path.exists(os.path.join(folder, name)) for name in ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD")):
         return
-    base = session_base(top, event.get("transcript_path") or "")
-    status = git(top, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
-    if base == "HEAD" and not status:
-        return
 
     data = os.environ.get("CLAUDE_PLUGIN_DATA") or os.path.join(os.path.expanduser("~"), ".cache", "claude-integrity-gate")
     path = Path(data) / "integrity-gate" / (hashlib.sha256(os.fsencode(top)).hexdigest()[:24] + ".json")
@@ -133,13 +149,26 @@ def main(mode):
         told, judged, wait = before["told"], before["judged"], before.get("wait", 0)
     except (OSError, ValueError, KeyError, TypeError):
         told, judged, wait = {}, "", 0
-    now = mode + state_of(top, head, base, status)
-    if now == judged or time.time() < wait:
+    if time.time() < wait:
         return
-    compiled(Path(data) / "integrity-gate" / "compiled")
-    findings = judge(top, base)
-    if findings is None:                 # too big or not readable: do not spend the same seconds after every answer
-        save(path, {"judged": now, "told": told, "wait": time.time() + 1800})
+    try:
+        base = session_base(top, event.get("transcript_path") or "")
+        status = git(top, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+        if base == "HEAD" and not status:
+            return
+        now = mode + state_of(top, head, base, status)
+        if now == judged:
+            return
+        compiled(Path(data) / "integrity-gate" / "compiled")
+        findings = judge(top, base)
+    except subprocess.TimeoutExpired:    # do not spend the same seconds after every answer
+        save(path, {"judged": "", "told": told, "wait": time.time() + 1800})
+        if not wait:                     # the first time in a row
+            print(json.dumps({"systemMessage": f"diff-integrity: the change could not be judged in {SECONDS:g} seconds, so nobody looked for switched-off tests in it. "
+                              "To check it, run /apei:diff-integrity. This is said once, and the next try is in half an hour."}))
+        return
+    if findings is None:
+        save(path, {"judged": now, "told": told})
         return
     high = {hashlib.sha256(f"{f['rule']}\n{f['path']}\n{f.get('evidence') or f['message']}".encode("utf-8", "replace")).hexdigest()[:16]: f
             for f in findings if f["severity"] == "HIGH"}

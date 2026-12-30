@@ -544,7 +544,14 @@ def renamed(mine, theirs):
 
 @functools.lru_cache(maxsize=8)
 def lines_of(path):
-    return (read_text(path) or "").split("\n")
+    return (source_text(path) or "").split("\n")
+
+
+@functools.lru_cache(maxsize=None)
+def source_text(path):
+    """The text of a source file, or None. Each step needs it again, and on Windows a virus scanner makes opening
+    a file the slowest part of all."""
+    return read_text(path, 2_000_000)
 
 
 def first_line(path, number):
@@ -599,7 +606,7 @@ def find_functions(root, everything, names, added, start, report):
     before_that = old_texts(root, start, added)
     for name in names:
         lang = language_of(name)
-        text = read_text(root / name, 2_000_000) or ""
+        text = source_text(root / name) or ""
         if name not in added and lang not in {language_of(n) for n in added}:
             continue
         before = {d.name for d in definitions(before_that[name], lang) or []} if name in before_that else set()
@@ -614,7 +621,7 @@ def find_functions(root, everything, names, added, start, report):
         return 0
     counts, pattern = Counter(), re.compile(r"[^\W\d][\w$]*")
     for name in everything:
-        text = read_text(root / name, 5_000_000)
+        text = source_text(root / name) if name in names else read_text(root / name, 5_000_000)
         if text is not None:
             counts.update(word for word in pattern.findall(text) if word in fresh)
     for word, places in sorted(fresh.items()):
@@ -665,7 +672,7 @@ def check(args, root, report):
         lang = language_of(name)
         if not lang or TEST_PATH.search(name) or SIDE_PATH.search(name) or pattern and pattern.search(name) or name.endswith((".d.ts", ".pyi")):
             continue
-        text = read_text(root / name, 2_000_000)
+        text = source_text(root / name)
         if text is not None and not is_generated(name, text):
             names[name] = lambda text=text, lang=lang: Source(text, lang)
     added = {name: lines for name, lines in changed.items() if name in names}

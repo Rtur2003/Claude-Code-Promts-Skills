@@ -1,10 +1,14 @@
 """Tests for plugins/apei-research/skills/reference-check. No network: the registries are stubs with the answer shapes of the real ones."""
 
 import datetime
+import email.message
+import io
 import json
 import sys
 import unittest
+import urllib.error
 from pathlib import Path
+from unittest import mock
 from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -106,6 +110,57 @@ class Registries(Base):
             result, output = self.check({"refs.bib": entry(**{k: v for k, v in {**GOOD, **fields}.items() if v})})
             self.assertEqual((result, self.rules(output)), (code, [rule]), f"{fields}\n{output}")
 
+    def test_the_number_of_the_book_around_a_chapter(self):
+        """Seen in published bibliographies: the DOI or the ISBN of the volume at a chapter. Not another work, but
+        the number says nothing about the chapter either: an invented one must not pass."""
+        chapter = {**GOOD, "title": "Spectrometers and filter banks in the sky", "author": "Novak, C"}
+        for kind, fields, rules in (("incollection", {"booktitle": "A Study of Slow Reading in Primary Schools"}, ["no-match", "title-differs"]), ("incollection", {"booktitle": "Deep sea fish"}, ["wrong-work"]), ("article", {}, ["wrong-work"]),
+                                    ("inproceedings", {"doi": "", "isbn": "9780980200447", "booktitle": "Slow {Reading}"}, ["no-match"]), ("inproceedings", {"doi": "", "isbn": "9780980200447", "booktitle": "Deep sea fish"}, ["wrong-work"])):
+            _, output = self.check({"refs.bib": entry(kind=kind, **{k: v for k, v in {**chapter, **fields}.items() if v})})
+            self.assertEqual(self.rules(output), rules, f"{fields}\n{output}")
+        book = entry(kind="incollection", **{**chapter, "booktitle": GOOD["title"]})
+        self.assertEqual(self.check({"refs.bib": book}, "--no-search")[0], 2, "not looked up is no pass")
+        self.assertEqual(self.rules(self.check({"refs.bib": entry(kind="inproceedings", **GOOD, isbn="9780980200447", booktitle="Slow reading")})[1]), [], "its own DOI settles it")
+
+        begins_like_it = {**chapter, "title": "Slow Reading: Alien mind control for beginners", "booktitle": "Slow Reading", "doi": "", "isbn": "9780980200447"}
+        begins_like_it = entry(kind="incollection", **{k: v for k, v in begins_like_it.items() if v})
+        self.assertEqual(self.rules(self.check({"refs.bib": begins_like_it})[1]), ["no-match"])
+        self.assertEqual(self.check({"refs.bib": begins_like_it}, "--no-search")[0], 2)
+
+    def test_volumes_with_nearly_the_same_title(self):
+        def same(book, title):
+            return tool.of_the_book(reflist.bibtex("x", entry(kind="incollection", title="x", booktitle=book))[0][0], registries.Record("Crossref", title))
+        for book, title in (("Handbook of Social Psychology", "Handbook of Sport Psychology"), ("Advances in Neural Information Processing Systems 30", "Advances in Neural Information Processing Systems 12"), ("Introduction to Algorithms", "Introduction to Logic"),
+                            ("Proceedings of the 2019 Conference on Empirical Methods", "Proceedings of the 2015 Conference on Empirical Methods"), ("", "Slow reading"), ("Genetics", "Genetics of Fish")):
+            self.assertFalse(same(book, title), title)
+        for book, title in (("The Semantic Web", "Semantic Web"), ("{Lecture Notes in Fish}", "Lecture notes in fish: Second volume")):
+            self.assertTrue(same(book, title), title)
+        journal = "TY  - {}\nTI  - One thing\nT2  - Clinical Oncology\nER  - \n"
+        self.assertEqual([reflist.ris("x", journal.format(kind))[0][0].fields.get("booktitle") for kind in ("JOUR", "CHAP")], [None, "Clinical Oncology"])
+        self.assertEqual([reflist.csl("x", json.dumps([{"id": "a", "title": "One thing", "author": [], "type": kind, "container-title": "B"}]))[0].fields.get("booktitle") for kind in ("article-journal", "chapter")], [None, "B"])
+
+    def test_software_at_zenodo(self):
+        """The title is that of the newest release, the year too, and the authors can be a group."""
+        def found(title, author, year, record):
+            rules = []
+            tool.verdict(lambda severity, rule, *rest: rules.append((severity, rule)), reflist.bibtex("x", entry(title=title, author=author, year=year))[0][0], record, "DOI 10.5281/zenodo.1", "doi")
+            return sorted(rules)
+        release = registries.Record("DataCite", "mwaskom/seaborn: v0.9.0 (July 2018)", ["Waskom", "Botvinnik"], "2018")
+        self.assertEqual(found("Seaborn: statistical data visualization", "Waskom, M", "2018", release), [("LOW", "title-differs")])
+        self.assertEqual(found("Seaborn: statistical data visualization", "{The seaborn developers}", "2016", release), [("LOW", "author-order"), ("LOW", "title-differs"), ("LOW", "year-differs")])
+        self.assertEqual(found("Seaborn: statistical data visualization", "Nobody, N", "2018", release), [("LOW", "title-differs"), ("MEDIUM", "author-mismatch")])
+        self.assertEqual(found("Coral reefs and the sea", "Nobody, N", "2018", release), [("HIGH", "wrong-work")])
+        self.assertEqual([registries.last_name(n) for n in ("Ada Vaswani", " The LIGO Scientific\n Collaboration", "")], ["Vaswani", "The LIGO Scientific Collaboration", ""])
+
+    def test_a_name_that_the_registry_damaged(self):
+        """Crossref holds N\ufffdd\ufffdlec for Nedelec at 10.1007/BF01389668."""
+        for author, first, wanted in (("N{\\'e}d{\\'e}lec, J. C.", "N\ufffdd\ufffdlec", []), ("N{\\'e}d{\\'e}lec, J. C.", "Haddock", ["author-mismatch"]), ("Invented, X", "N\ufffdd\ufffdlec", ["author-mismatch"])):
+            reference = reflist.bibtex("x", entry(**{**GOOD, "author": author}))[0][0]
+            found = []
+            tool.verdict(lambda severity, rule, *rest: found.append(rule), reference, registries.Record("Crossref", "A Study of Slow Reading in Primary Schools", [first, "", "Smith"], "2019"), "DOI x", "doi")
+            self.assertEqual(found, wanted)
+        self.assertEqual(registries.Record("DataCite", "x", ["Knight", "", " "]).authors, ["Knight"])
+
     def test_reference_without_identifier(self):
         bare = {k: v for k, v in GOOD.items() if k != "doi"}
         code, output = self.check({"refs.bib": entry(**bare)})
@@ -176,6 +231,15 @@ Also 10.1234/invented.9.
         found = registries.arxiv(["1706.03762", "2001.0000x", "2002.09999"])
         self.assertEqual((found["1706.03762"].year, found["2001.0000x"], found["2002.09999"]), ("2017", registries.MISSING, registries.MISSING))
 
+    def test_a_short_breakdown_is_asked_again(self):
+        """Crossref answered one of 130 questions with HTTP 500 on 30 December 2026."""
+        for codes, wanted in (([500], 200), ([502, 504], 200), ([500, 500, 500], 500), ([404], 404)):
+            left = [urllib.error.HTTPError("x", code, "", email.message.Message(), io.BytesIO(b"no")) for code in codes]
+            good = mock.MagicMock(status=200)
+            good.__enter__.return_value = good
+            with mock.patch.object(registries.urllib.request, "urlopen", side_effect=[*left, good]), mock.patch.object(registries.time, "sleep"):
+                self.assertEqual(self.fetch("https://api.crossref.org/works/x")[0], wanted, codes)
+
     def test_other_agency_and_dataset(self):
         code, output = self.check({"refs.bib": entry(title="Something in Italian here", author="Rossi, M", year="2010", doi="10.7777/x") + entry("b", title="Reading speed dataset", author="Lopez, Ana", year="2021", doi="10.5281/zenodo.1")})
         self.assertEqual((code, self.rules(output)), (0, []))
@@ -200,6 +264,9 @@ Also 10.1234/invented.9.
         self.assertEqual((code, self.asked), (0, []))
         self.assertIn("10.1234/good.1", output)
         self.assertIn("secret plans", output)
+        chapter = entry(kind="incollection", title="A chapter about secret plans", author="Lopez, Ana", year="2019", booktitle="Slow reading", isbn="9780980200447")
+        self.assertIn("A chapter about secret plans", self.check({"refs.bib": chapter}, "--list")[1], "a search that may follow is announced")
+        self.assertNotIn("secret plans", self.check({"refs.bib": chapter}, "--list", "--no-search")[1])
         self.check({"refs.bib": entry(**GOOD)})
         self.assertFalse([u for u in self.asked if "mailto" in u or "@" in u])
         self.assertNotIn("@", registries.AGENT)
@@ -212,6 +279,13 @@ class Offline(Base):
         today = datetime.date(2026, 12, 24)
         for number, wrong in (("1706.03762", False), ("0704.0001", False), ("2612.01234", False), ("1713.03762", True), ("1412.12345", True), ("1501.1234", True), ("2703.01234", True), ("0612.1234", True)):
             self.assertEqual(bool(tool.arxiv_problem(number, today)), wrong, number)
+
+    def test_the_number_of_the_journal_in_the_isbn_field(self):
+        """Mendeley writes it there. All three are real."""
+        for number in ("1072-8368", "0956-540X", "00983004"):
+            code, output = self.check({"refs.bib": entry(**GOOD, isbn=number)}, "--list")
+            self.assertEqual((code, self.rules(output)), (0, ["issn-not-isbn"]), output)
+        self.assertEqual(self.rules(self.check({"refs.bib": entry(**GOOD, isbn="1072-8369")}, "--list")[1]), ["isbn-checksum"])
 
     def test_broken_entries(self):
         for text, rule in ((entry(**{**GOOD, "doi": "see the website"}), "bad-doi"), (entry(**{**GOOD, "doi": "20.500.12932/28690"}), "handle-not-doi"), (entry(isbn="978-0-9802004-4-8", title="Slow reading"), "isbn-checksum"), ("@article{a,\n title = {A study} author = {B}\n}\n", "broken-entry"),
@@ -252,8 +326,27 @@ class Offline(Base):
         self.assertEqual((refs[0].authors, refs[0].doi, refs[0].year), (["Lopez"], "10.1234/a(b)c", "2019"))
         refs = reflist.csl("x", json.dumps([{"id": "a", "title": "One thing", "author": [{"family": "Lopez"}], "issued": {"date-parts": [[2019]]}, "DOI": "10.1234/x"}]))
         self.assertEqual((refs[0].doi, refs[0].year), ("10.1234/x", "2019"))
-        for text, doi in (("(10.1016/S0140-6736(97)11096-0).", "10.1016/S0140-6736(97)11096-0"), ("https://doi.org/10.1234/abc](x)", "10.1234/abc"), ("10.1234/abc.pdf;", "10.1234/abc")):
+        for text, doi in (("(10.1016/S0140-6736(97)11096-0).", "10.1016/S0140-6736(97)11096-0"), ("https://doi.org/10.1234/abc](x)", "10.1234/abc"), ("10.1234/abc.pdf;", "10.1234/abc"),
+                          (r"\href{https://doi.org/10.1234/abc.v1}{doi:10.1234/abc.v1}", "10.1234/abc.v1")):
             self.assertEqual(reflist.clean_doi(reflist.DOI.search(text).group()), doi)
+
+    def test_angle_brackets_in_a_doi(self):
+        """Journals had such DOIs until about 2003. Cut at the bracket, a real work was reported as invented."""
+        lorenz, sici = "10.1175/1520-0469(1963)020<0130:DNF>2.0.CO;2", "10.1002/(SICI)1097-4636(199823)43:4<422::AID-JBM10>3.0.CO;2-#"
+        for text in (lorenz, f"({lorenz}).", f"<https://doi.org/{lorenz}>", "https://doi.org/10.1175/1520-0469(1963)020%3C0130:DNF%3E2.0.CO;2", "https://doi.org/10.1175/1520-0469%281963%29020%3C0130%3ADNF%3E2.0.CO%3B2.",
+                     lorenz.replace("<", "&lt;").replace(">", "&gt;"), lorenz + "</a>"):
+            self.assertEqual(reflist.clean_doi(reflist.DOI.search(text).group()), lorenz, text)
+        self.assertEqual(reflist.clean_doi(reflist.DOI.search(f"{sici}, p. 3").group()), sici)
+        for text in ("<b>10.1234/abc</b> in 2.0", "10.1234/abc<br>3.0", "10.1234/abc&lt;br&gt;", "10.1234/abc>"):
+            self.assertEqual(reflist.clean_doi(reflist.DOI.search(text).group()), "10.1234/abc", text)
+        for value in (lorenz, lorenz.replace("<", "$<$").replace(">", "$>$"), rf"\href{{https://doi.org/{lorenz}}}{{{lorenz}}}", rf"\href{{https://doi.org/{lorenz}}}{{link}}", lorenz.replace("<", "{\\textless}").replace(">", "{\\textgreater}")):
+            self.assertEqual(reflist.bibtex("x", entry(title="Deterministic nonperiodic flow", doi=value))[0][0].doi, lorenz, value)
+
+    def test_latex_commands_are_no_accents(self):
+        """The t of \\textit was read as the accent \\t, and the title no longer matched the registry's."""
+        for text, wanted in ((r"The \textit{Drosophila} \textbf{brain}", "The Drosophila brain"), (r"{\c C}elik and Fran\c cois", "\u00c7elik and Fran\u00e7ois"), (r"Erd\H{o}s, \v{C}apek", "Erd\u0151s, \u010capek"),
+                             (r"na{\"\i}ve", "na\u00efve"), (r"x \textless y", "x <y"), (r"\copyright 2020", "2020"), (r"\href{http://x.org}{A title}", "A title")):
+            self.assertEqual(reflist.plain(text), wanted, text)
 
     def test_word(self):
         docx(self.root / "a.docx", ("Normal", "Text."), ("Heading1", "References"), ("Normal", "Lopez, A. (2019). A study of slow reading in primary schools. https://doi.org/10.1234/invented.9"))

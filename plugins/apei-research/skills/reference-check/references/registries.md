@@ -1,6 +1,6 @@
 # What each registry can answer
 
-Read this when a finding looks wrong, when a registry does not answer, or before you check many references at once. Request and answer formats compared with the linked documentation on 24 December 2026. What each service sends for an unknown id is not documented everywhere (doi.org names the states "Invalid DOI", "DOI does not exist", and "Unknown" without an example; Open Library and DataCite say nothing), and no request was made from our side.
+Read this when a finding looks wrong, when a registry does not answer, or before you check many references at once. Request and answer formats compared with the linked documentation on 24 December 2026, and with live answers on 30 December 2026. What each service sends for an unknown id is not documented everywhere (doi.org names the states "Invalid DOI", "DOI does not exist", and "Unknown" without an example; Open Library and DataCite say nothing). On 30 December, doi.org, arXiv, PubMed, and the RFC Editor answered for made-up ids as this table says.
 
 | Identifier | Asked | What a missing answer means |
 |---|---|---|

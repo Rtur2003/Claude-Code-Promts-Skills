@@ -35,7 +35,7 @@ Exit code 0 = no HIGH finding, 1 = HIGH finding, 2 = a registry did not answer, 
 | `duplicate-key`, `broken-entry` | HIGH | BibTeX stops or drops an entry |
 | `no-match` | MEDIUM | Reference without an identifier, and Crossref has no such title and author |
 | `author-mismatch`, `year-mismatch`, `expression-of-concern`, `withdrawn`, `duplicate-entry` | MEDIUM | Open the record and compare |
-| `add-doi`, `title-differs`, `year-differs`, `isbn-unknown`, `rfc-obsolete`, `handle-not-doi`, `listed-not-cited` | LOW | Small repairs |
+| `add-doi`, `title-differs`, `year-differs`, `isbn-unknown`, `rfc-obsolete`, `handle-not-doi`, `issn-not-isbn`, `listed-not-cited` | LOW | Small repairs |
 
 ## Act on the findings
 
@@ -47,7 +47,7 @@ Exit code 0 = no HIGH finding, 1 = HIGH finding, 2 = a registry did not answer, 
 
 ## Privacy
 
-Identifiers go to doi.org, Crossref, DataCite, arXiv, NCBI, Open Library, and the RFC Editor. A reference without an identifier is searched at Crossref: author, title, and year of a structured one, the entry itself from a list in a document. `--no-search` turns that off. The text of your document is never sent, and no name or address of yours. If the list itself is confidential, look at `--list` first.
+Identifiers go to doi.org, Crossref, DataCite, arXiv, NCBI, Open Library, and the RFC Editor. A reference without an identifier is searched at Crossref: author, title, and year of a structured one, the entry itself from a list in a document. So is a chapter whose DOI or ISBN turns out to be that of the whole book. `--no-search` turns both off. The text of your document is never sent, and no name or address of yours. If the list itself is confidential, look at `--list` first.
 
 ## Traps
 
@@ -59,9 +59,11 @@ Identifiers go to doi.org, Crossref, DataCite, arXiv, NCBI, Open Library, and th
 
 ## Measured
 
-24 December 2026. **The questions to the registries have never run live from our side**, because the machine where this was built cannot reach them. The addresses and answers were compared with the documentation of each service, and tested with answers that another project recorded in October 2026 and with stubs. Treat the first run as a trial and report what looks wrong.
+30 December 2026, live, on the bibliographies of 40 software papers in public repositories. 28 of them served to correct the rules. The first run on the other 12 (130 references) gave **one HIGH finding, which is right**: a brace too many, where BibTeX stops. Of its 12 MEDIUM findings, 8 were `no-match` for works that Crossref does not hold, such as papers of the Journal of Machine Learning Research. So `no-match` is a reason to look, no more.
 
-The checks without a network ran on 30 public repositories (about 2,700 references): 2 HIGH findings, both right. After the last changes, 120 bibliographies and pages from 120 other projects (about 1,800 references) gave none.
+None of these papers had an invented reference. A list of ten wrong entries that we wrote ourselves (invented, retracted, another work's DOI, unknown numbers) was reported completely, the invented one without an identifier as MEDIUM. How many it misses in real texts is not known.
+
+On 24 December, the checks without a network ran on 30 public repositories (about 2,700 references): 2 HIGH findings, both right. After the last changes, 120 bibliographies and pages from 120 other projects (about 1,800 references) gave none.
 
 ## Limits
 

@@ -20,7 +20,7 @@ They catch accidents: a wrong path in `rm -rf`, a force-push, a key pasted into 
 
 The first three fail closed: when awk is missing or stops, the call is blocked. The two gates fail open. On Windows without Git Bash the first three run a [reduced check](docs/troubleshooting.md#windows), and the gates do nothing.
 
-**Why the integrity gate is on in `observe` mode.** It is silent unless the check has a HIGH finding, it never changes what Claude does, and it says each finding once. We replayed 550 public commits of five projects (Astro, FastAPI, Flask, pytest, Vite) on 24 December 2026, each as if it were the uncommitted change: it spoke for 8 of them, each time about removed assertions. The check took 0.2 seconds in the middle and 0.9 at most. It has a limit of 3 seconds, which it needs for more than about 20,000 changed lines; then it says nothing and waits half an hour. Outside a git repository no process starts.
+**Why the integrity gate is on in `observe` mode.** It is silent unless the check has a HIGH finding, it never changes what Claude does, and it says each finding once. We replayed 550 public commits of five projects (Astro, FastAPI, Flask, pytest, Vite) on 24 December 2026, each as if it were the uncommitted change: it spoke for 8 of them, each time about removed assertions. The check took 0.2 seconds in the middle and 0.9 at most. It has 8 seconds for everything; about 6,300 changed lines took 3 on an older Windows computer. When that is not enough, it tells you once that nobody looked, and waits half an hour before the next try. Outside a git repository no process starts.
 
 ## What Claude Code already does, and what this adds
 
@@ -74,7 +74,7 @@ It recognizes test, build, lint, and type-check commands by name. It cannot tell
 
 ### Integrity gate
 
-It runs [`diff-integrity`](skills/diff-integrity/SKILL.md) and has its limits. It judges the uncommitted change, also what was there before the session began. A commit is judged with it only when the session's own record shows that Claude made it and nothing else came after it. It stays silent during a merge or a rebase, in plan mode, while subagents still work, without Python 3.10, and when the check could not judge the change: silence is not a pass.
+It runs [`diff-integrity`](skills/diff-integrity/SKILL.md) and has its limits. It judges the uncommitted change, also what was there before the session began. A commit is judged with it only when the session's own record shows that Claude made it and nothing else came after it. It stays silent during a merge or a rebase, in plan mode, while subagents still work, without Python 3.10, and when the check could not judge the change for another reason than time: silence is not a pass.
 
 ## What leaves your machine
 
@@ -85,7 +85,7 @@ Four scripts open a connection. Their hosts are listed under `network.hosts` in 
 | `dependency-check` | Package names, to the public registry of each ecosystem it finds: npm (registry.npmjs.org), PyPI (pypi.org), crates.io (index.crates.io), Go (proxy.golang.org), RubyGems (rubygems.org), Packagist (repo.packagist.org), NuGet (api.nuget.org), pub.dev, Hex (hex.pm), and Maven Central (repo1.maven.org). Names from a private registry are skipped, and `--list` prints the names without sending them |
 | `dependency-check --osv` | Also names and exact versions, to api.osv.dev. Off by default |
 | `capability-audit` | The repository name you pass, to api.github.com and codeload.github.com. With `--token-env`, also the token in that variable |
-| `reference-check` (pack `apei-research`) | The identifiers in your reference list: DOIs to doi.org, api.crossref.org, and api.datacite.org, arXiv numbers to export.arxiv.org, PubMed numbers to eutils.ncbi.nlm.nih.gov, ISBNs to openlibrary.org, RFC numbers to `www.rfc-editor.org`. For a reference without an identifier, its author, title, and year, as a search at api.crossref.org; `--no-search` prevents that. `--list` shows what would be sent. `--mailto` sends the address you give to Crossref |
+| `reference-check` (pack `apei-research`) | The identifiers in your reference list: DOIs to doi.org, api.crossref.org, and api.datacite.org, arXiv numbers to export.arxiv.org, PubMed numbers to eutils.ncbi.nlm.nih.gov, ISBNs to openlibrary.org, RFC numbers to `www.rfc-editor.org`. For a reference without an identifier, or a chapter that only has the one of its book, its author, title, and year, as a search at api.crossref.org; `--no-search` prevents that. `--list` shows what would be sent. `--mailto` sends the address you give to Crossref |
 | `doc-link-audit`, only its separate script `request_links.py` | A request to each external link in your Markdown, so to hosts that no list can name. Off by default |
 | Everything else, the hooks included | None of its own. Skills that run your project's commands, such as `prove-done --run`, `test-first`, and `mutation-check`, start programs that may use the network. The `research-verifier` agent opens web pages with Claude Code's own tools |
 

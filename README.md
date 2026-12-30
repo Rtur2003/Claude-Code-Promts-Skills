@@ -132,7 +132,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: Rtur2003/Claude-Code-Promts-Skills@v4.0.1
+      - uses: Rtur2003/Claude-Code-Promts-Skills@v4.0.2
         with:
           checks: diff-integrity dependency-check workflow-audit
 ```
@@ -155,7 +155,7 @@ For a workflow that holds secrets, pin the action to the commit of the release i
 
 **Where it made no difference:** we asked Haiku 5.5 and Sonnet 5.6 to find ten weakened checks in a 3,215-line diff, five times each with and without the plugin. Both found 9.6 to 10 on average either way ([numbers and script](evals/README.md#review-benchmark)). If you ask a current model directly, it finds these. The scripts are for the times nobody asks, for CI, and for inputs too long to read.
 
-**Not tried for real:** `reference-check` has never asked the live registries from our side, only recorded answers and stand-ins, because the machine it was built on cannot reach them. Treat its first run as a trial.
+**Tried late:** until 30 December 2026 `reference-check` had only seen stand-ins for the registries. The first live runs, on 40 real bibliographies, showed several kinds of false alarms, all in our script. They are fixed; on the 12 bibliographies kept for last, its one serious finding was right ([numbers](plugins/apei-research/skills/reference-check/SKILL.md#measured)).
 
 **Not measured:** whether the workflow skills, the guides, and the prompts make a model's work better. An [outside test](prompts/english/workflows/ecosystem-discovery-guide.md#do-process-packs-help) of six popular packs of that kind found fewer good bug fixes than without a pack in 18 of 24 pairings of pack and agent. So our workflow skills and guides say when to skip them.
 

@@ -26,6 +26,7 @@ claude --debug                   # start a session that writes a debug log
 | `python3: command not found` | See the Windows part below | Use `python`, or install Python 3.10 or newer |
 | Exit code 2 | Something was not checked. The last lines say what | Fix the reason, or name the file. Do not count it as a pass |
 | "diff-integrity: the uncommitted change holds something ..." after an answer | The integrity gate found a skipped test, a removed assertion, or a check that can no longer fail | Ask Claude about it. Each finding is shown once. To stop these notices, set `integrity_gate` to `off` in `/config` |
+| "diff-integrity: the change could not be judged in 8 seconds" after an answer | The change is very large or the disk is slow, so the integrity gate gave up. Nothing was found and nothing was ruled out | Run `/apei:diff-integrity`, which has no time limit |
 | A harmless command is stopped | A safety hook matched it | Read the message. If it is wrong, run the command yourself in a terminal and [open an issue](https://github.com/Rtur2003/Claude-Code-Promts-Skills/issues) with the command |
 | Workflow commands are missing | Dynamic workflows are switched off | See [workflows.md](workflows.md#before-the-first-run) |
 
