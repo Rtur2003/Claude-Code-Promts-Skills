@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [4.0.2] - 2026-12-30
+
+### Fixed
+
+- **The integrity gate could be off without a word on Windows.** It keeps compiled modules in a folder whose path holds the whole path of the plugin. Above 260 characters, for example with a long user name or a moved configuration folder, it stopped before it looked at anything.
+- **The integrity gate no longer hides that it ran out of time.** It says so once, because silence reads as "nothing found". It now has 8 seconds in all instead of 3 for each step, and a git filter that hangs cannot hold it longer.
+- **`reference-check` ran against the live registries for the first time**, on the bibliographies of 40 software papers. That showed what stubs could not:
+  - A real DOI with angle brackets, such as `10.1175/1520-0469(1963)020<0130:DNF>2.0.CO;2`, was cut at the bracket and reported as not existing. So was a link written as `\href{...}{doi:...}`.
+  - `\textit`, `\beta`, and other LaTeX commands were read as accents, which damaged the title.
+  - An ISSN in the ISBN field, as Mendeley exports it, was reported as a wrong ISBN. It is now the LOW finding `issn-not-isbn`.
+  - A chapter with the DOI or ISBN of its book was reported as another work. The chapter itself is now searched at Crossref.
+  - Software at Zenodo, whose title there is `owner/repository: v1.2`, was reported as another work.
+  - Groups of authors, and names that Crossref itself holds with lost letters, were reported as wrong authors.
+  - arXiv needed 44 seconds for an answer and was given 30. It now gets 90, and a short server error is asked again.
+
+### Changed
+
+- `reuse-check` reads each source file twice instead of five times. A change with 300 new files took 5.8 seconds instead of 9.3 on a Windows computer with a virus scanner.
+
 ## [4.0.1] - 2026-12-26
 
 ### Fixed
