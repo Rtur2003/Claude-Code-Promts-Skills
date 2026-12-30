@@ -122,6 +122,11 @@ class Registries(Base):
         self.assertEqual(self.check({"refs.bib": book}, "--no-search")[0], 2, "not looked up is no pass")
         self.assertEqual(self.rules(self.check({"refs.bib": entry(kind="inproceedings", **GOOD, isbn="9780980200447", booktitle="Slow reading")})[1]), [], "its own DOI settles it")
 
+        begins_like_it = {**chapter, "title": "Slow Reading: Alien mind control for beginners", "booktitle": "Slow Reading", "doi": "", "isbn": "9780980200447"}
+        begins_like_it = entry(kind="incollection", **{k: v for k, v in begins_like_it.items() if v})
+        self.assertEqual(self.rules(self.check({"refs.bib": begins_like_it})[1]), ["no-match"])
+        self.assertEqual(self.check({"refs.bib": begins_like_it}, "--no-search")[0], 2)
+
     def test_volumes_with_nearly_the_same_title(self):
         def same(book, title):
             return tool.of_the_book(reflist.bibtex("x", entry(kind="incollection", title="x", booktitle=book))[0][0], registries.Record("Crossref", title))
@@ -259,6 +264,9 @@ Also 10.1234/invented.9.
         self.assertEqual((code, self.asked), (0, []))
         self.assertIn("10.1234/good.1", output)
         self.assertIn("secret plans", output)
+        chapter = entry(kind="incollection", title="A chapter about secret plans", author="Lopez, Ana", year="2019", booktitle="Slow reading", isbn="9780980200447")
+        self.assertIn("A chapter about secret plans", self.check({"refs.bib": chapter}, "--list")[1], "a search that may follow is announced")
+        self.assertNotIn("secret plans", self.check({"refs.bib": chapter}, "--list", "--no-search")[1])
         self.check({"refs.bib": entry(**GOOD)})
         self.assertFalse([u for u in self.asked if "mailto" in u or "@" in u])
         self.assertNotIn("@", registries.AGENT)

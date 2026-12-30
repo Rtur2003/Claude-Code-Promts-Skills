@@ -286,6 +286,8 @@ def plan(report, refs, args):
                 sent[host].append(getattr(ref, name))
         if searchable(ref) and not args.no_search:
             sent["api.crossref.org (search by the text of the entry)"].append(sent_text(ref))
+        elif (ref.doi or ref.isbn) and ref.fields.get("booktitle") and not args.no_search:
+            sent["api.crossref.org (search by the text of the entry, only if its DOI or ISBN turns out to be that of the whole book)"].append(sent_text(ref))
     rows = ["WOULD BE SENT (nothing was sent now):"]
     for host, values in sent.items():
         values = sorted(set(values))
@@ -419,7 +421,8 @@ def verdict(add, ref, record, shown, name):
     names = [repaired(a, mine or text.split()) for a in record.authors if key_of(a)]
     first_known = bool(names) and (any(same_name(names[0], m) for m in mine) if mine else f" {names[0]} " in text or names[0].split()[-1] in text.split())
     any_known = first_known or bool(mine and any(same_name(n, m) for n in names for m in mine[:1]))
-    if likeness < 0.55 and name in ("doi", "isbn") and of_the_book(ref, record):
+    # Asked before the likeness counts: "Handbook of X: a chapter" is like "Handbook of X", and that proves nothing.
+    if name in ("doi", "isbn") and key_of(ref.title) not in map(key_of, record.titles) and of_the_book(ref, record):
         if name == "doi":
             add(LOW, "title-differs", f"{shown} belongs to the whole book, \"{apei_report.one_line(record.title, 120)}\", not to this chapter. Use the DOI of the chapter if it has one.", ref.title or ref.text)
         return True

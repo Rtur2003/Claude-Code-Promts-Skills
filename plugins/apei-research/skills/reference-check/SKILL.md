@@ -47,7 +47,7 @@ Exit code 0 = no HIGH finding, 1 = HIGH finding, 2 = a registry did not answer, 
 
 ## Privacy
 
-Identifiers go to doi.org, Crossref, DataCite, arXiv, NCBI, Open Library, and the RFC Editor. A reference without an identifier is searched at Crossref: author, title, and year of a structured one, the entry itself from a list in a document. `--no-search` turns that off. The text of your document is never sent, and no name or address of yours. If the list itself is confidential, look at `--list` first.
+Identifiers go to doi.org, Crossref, DataCite, arXiv, NCBI, Open Library, and the RFC Editor. A reference without an identifier is searched at Crossref: author, title, and year of a structured one, the entry itself from a list in a document. So is a chapter whose DOI or ISBN turns out to be that of the whole book. `--no-search` turns both off. The text of your document is never sent, and no name or address of yours. If the list itself is confidential, look at `--list` first.
 
 ## Traps
 
